@@ -1,11 +1,9 @@
 import csv
 from datetime import timedelta
 from decimal import Decimal
+from django.db import transaction
 
 from django.contrib.auth.models import User
-from django.contrib.admin.models import CHANGE, LogEntry
-from django.contrib.contenttypes.models import ContentType
-from django.db import transaction
 from django.db.models import Count, F, Sum
 from django.db.models.functions import TruncDay, TruncMonth
 from django.http import HttpResponse
@@ -16,7 +14,7 @@ from rest_framework.parsers import FormParser, MultiPartParser
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from .models import AdminProfile, Category, Order, OrderItem, Product, Vendor, VendorOrder, VendorPayout
+from .models import AdminProfile, ArchiveMedia, Category, Order, OrderItem, Product, ProductImage, Shipment
 
 
 SALE_STATUSES = ('processing', 'shipped', 'delivered')
@@ -46,12 +44,13 @@ class IsSuperAdmin(IsPlatformAdmin):
 class ProductAdminSerializer(serializers.ModelSerializer):
     category_name = serializers.CharField(source='category.name', read_only=True)
     image_url = serializers.SerializerMethodField()
+    images = serializers.SerializerMethodField()
 
     class Meta:
         model = Product
         fields = [
             'id', 'name', 'slug', 'description', 'price', 'stock', 'image',
-            'image_url', 'is_featured', 'is_active', 'category', 'category_name',
+            'image_url', 'images', 'is_featured', 'is_active', 'category', 'category_name',
             'shipping_days', 'created_at', 'updated_at',
         ]
 
@@ -62,28 +61,150 @@ class ProductAdminSerializer(serializers.ModelSerializer):
         url = obj.image.url
         return request.build_absolute_uri(url) if request else url
 
+    def get_images(self, obj):
+        request = self.context.get('request')
+        urls = []
+        if obj.image:
+            url = obj.image.url
+            urls.append(request.build_absolute_uri(url) if request else url)
+        for gallery_image in obj.gallery_images.all():
+            url = gallery_image.image.url
+            urls.append(request.build_absolute_uri(url) if request else url)
+        return urls
+
+
+def _get_product_uploads(request):
+    uploads = request.FILES.getlist('images')
+    if not uploads and request.FILES.get('image'):
+        uploads = [request.FILES['image']]
+    if len(uploads) > 3:
+        raise serializers.ValidationError({'images': 'Upload no more than three images per product.'})
+    image_field = serializers.ImageField()
+    for upload in uploads:
+        image_field.run_validation(upload)
+    return uploads
+
+
+def _replace_product_images(product, uploads):
+    if not uploads:
+        return
+    product.gallery_images.all().delete()
+    product.image = uploads[0]
+    product.save(update_fields=['image', 'updated_at'])
+    for index, upload in enumerate(uploads[1:], start=1):
+        ProductImage.objects.create(product=product, image=upload, sort_order=index)
+
 
 class CategoryAdminSerializer(serializers.ModelSerializer):
-    product_count = serializers.IntegerField(read_only=True)
+    product_count = serializers.SerializerMethodField()
 
     class Meta:
         model = Category
         fields = ['id', 'name', 'slug', 'description', 'product_count']
 
+    def get_product_count(self, obj):
+        return obj.product_count if hasattr(obj, 'product_count') else obj.products.count()
+
+
+class ArchiveMediaAdminSerializer(serializers.ModelSerializer):
+    image_url = serializers.SerializerMethodField()
+    video_url = serializers.SerializerMethodField()
+    media_type = serializers.ReadOnlyField()
+
+    class Meta:
+        model = ArchiveMedia
+        fields = ['id', 'title', 'caption', 'image', 'video', 'image_url', 'video_url',
+                  'media_type', 'is_featured', 'is_active', 'created_at']
+        read_only_fields = ['id', 'image_url', 'video_url', 'media_type', 'created_at']
+
+    def validate(self, attrs):
+        image = attrs.get('image', getattr(self.instance, 'image', None))
+        video = attrs.get('video', getattr(self.instance, 'video', None))
+        if bool(image) == bool(video):
+            raise serializers.ValidationError('Upload exactly one image or video.')
+        return attrs
+
+    def get_image_url(self, obj):
+        return self._url(obj.image)
+
+    def get_video_url(self, obj):
+        return self._url(obj.video)
+
+    def _url(self, field):
+        if not field:
+            return ''
+        request = self.context.get('request')
+        return request.build_absolute_uri(field.url) if request else field.url
+
+
+class AdminArchiveMediaView(APIView):
+    permission_classes = [IsPlatformAdmin]
+    parser_classes = [MultiPartParser, FormParser]
+
+    def get(self, request):
+        items = ArchiveMedia.objects.all()
+        return Response(ArchiveMediaAdminSerializer(items, many=True, context={'request': request}).data)
+
+    def post(self, request):
+        serializer = ArchiveMediaAdminSerializer(data=request.data, context={'request': request})
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+        return Response(serializer.data, status=status.HTTP_201_CREATED)
+
+
+class AdminArchiveMediaDetailView(APIView):
+    permission_classes = [IsPlatformAdmin]
+    parser_classes = [MultiPartParser, FormParser]
+
+    def patch(self, request, item_id):
+        item = get_object_or_404(ArchiveMedia, pk=item_id)
+        serializer = ArchiveMediaAdminSerializer(item, data=request.data, partial=True,
+                                                 context={'request': request})
+        serializer.is_valid(raise_exception=True)
+        serializer.save()
+        return Response(serializer.data)
+
+    def delete(self, request, item_id):
+        item = get_object_or_404(ArchiveMedia, pk=item_id)
+        item.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class AdminShipmentSerializer(serializers.ModelSerializer):
+    class Meta:
+        model = Shipment
+        fields = ['tracking_number', 'status', 'estimated_arrival', 'current_location', 'updated_at']
+        read_only_fields = ['updated_at']
+        extra_kwargs = {'tracking_number': {'required': False, 'allow_blank': True}}
+
+    def validate_tracking_number(self, value):
+        if not value:
+            raise serializers.ValidationError('Enter a tracking number.')
+        qs = Shipment.objects.filter(tracking_number=value)
+        if self.instance:
+            qs = qs.exclude(pk=self.instance.pk)
+        if qs.exists():
+            raise serializers.ValidationError('This tracking number is already assigned to another shipment.')
+        return value
+
 
 class OrderAdminSerializer(serializers.ModelSerializer):
     item_count = serializers.IntegerField(read_only=True)
+    shipment = AdminShipmentSerializer(read_only=True)
+    payment_reference = serializers.CharField(source='flutterwave_transaction_id', read_only=True)
+    customer_username = serializers.CharField(source='user.username', read_only=True, allow_null=True)
 
     class Meta:
         model = Order
         fields = [
-            'id', 'customer_name', 'customer_email', 'customer_phone',
+            'id', 'customer_name', 'customer_email', 'customer_username', 'customer_phone',
             'customer_address', 'status', 'total_price',
-            'flutterwave_transaction_id', 'order_date', 'item_count',
+            'payment_reference', 'order_date', 'item_count', 'shipment',
         ]
 
 
 class CustomerAdminSerializer(serializers.ModelSerializer):
+    customer_id = serializers.IntegerField(source='id', read_only=True)
     order_count = serializers.IntegerField(read_only=True)
     total_spent = serializers.DecimalField(max_digits=12, decimal_places=2, read_only=True)
     admin_role = serializers.SerializerMethodField()
@@ -91,30 +212,13 @@ class CustomerAdminSerializer(serializers.ModelSerializer):
     class Meta:
         model = User
         fields = [
-            'id', 'username', 'email', 'is_active', 'date_joined',
+            'id', 'customer_id', 'username', 'email', 'is_active', 'date_joined',
             'order_count', 'total_spent', 'admin_role',
         ]
 
     def get_admin_role(self, obj):
         profile = getattr(obj, 'admin_profile', None)
         return profile.role if profile and profile.is_active else ''
-
-
-class PendingVendorSerializer(serializers.ModelSerializer):
-    username = serializers.CharField(source='user.username', read_only=True)
-    product_count = serializers.SerializerMethodField()
-    total_revenue = serializers.SerializerMethodField()
-
-    class Meta:
-        model = Vendor
-        fields = ['id', 'store_name', 'email', 'phone', 'username', 'status', 'created_at', 'updated_at', 'product_count', 'total_revenue']
-
-    def get_product_count(self, obj):
-        return obj.products.count()
-
-    def get_total_revenue(self, obj):
-        result = VendorOrder.objects.filter(vendor=obj).aggregate(t=Sum('subtotal'))['t']
-        return float(result or 0)
 
 
 class AdminDashboardView(APIView):
@@ -171,14 +275,16 @@ class AdminProductListCreateView(APIView):
     parser_classes = [MultiPartParser, FormParser]
 
     def get(self, request):
-        qs = Product.objects.select_related('category').all()
+        qs = Product.objects.select_related('category').prefetch_related('gallery_images').all()
         serializer = ProductAdminSerializer(qs, many=True, context={'request': request})
         return Response(serializer.data)
 
     def post(self, request):
+        uploads = _get_product_uploads(request)
         serializer = ProductAdminSerializer(data=request.data, context={'request': request})
         serializer.is_valid(raise_exception=True)
-        serializer.save()
+        product = serializer.save()
+        _replace_product_images(product, uploads)
         return Response(serializer.data, status=status.HTTP_201_CREATED)
 
 
@@ -187,10 +293,12 @@ class AdminProductDetailView(APIView):
     parser_classes = [MultiPartParser, FormParser]
 
     def patch(self, request, product_id):
+        uploads = _get_product_uploads(request)
         product = get_object_or_404(Product, id=product_id)
         serializer = ProductAdminSerializer(product, data=request.data, partial=True, context={'request': request})
         serializer.is_valid(raise_exception=True)
-        serializer.save()
+        product = serializer.save()
+        _replace_product_images(product, uploads)
         return Response(serializer.data)
 
     def delete(self, request, product_id):
@@ -209,15 +317,51 @@ class AdminCategoryListCreateView(APIView):
     def post(self, request):
         serializer = CategoryAdminSerializer(data=request.data)
         serializer.is_valid(raise_exception=True)
-        serializer.save()
-        return Response(serializer.data, status=status.HTTP_201_CREATED)
+        category = serializer.save()
+        category = Category.objects.annotate(product_count=Count('products')).get(pk=category.pk)
+        return Response(CategoryAdminSerializer(category).data, status=status.HTTP_201_CREATED)
+
+
+class AdminCategoryDetailView(APIView):
+    permission_classes = [IsPlatformAdmin]
+
+    def patch(self, request, category_id):
+        category = get_object_or_404(Category, id=category_id)
+        serializer = CategoryAdminSerializer(category, data=request.data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        category = serializer.save()
+        category = Category.objects.annotate(product_count=Count('products')).get(pk=category.pk)
+        return Response(CategoryAdminSerializer(category).data)
+
+    def delete(self, request, category_id):
+        category = get_object_or_404(Category.objects.annotate(product_count=Count('products')), id=category_id)
+        if category.product_count:
+            return Response(
+                {'detail': 'Move or delete this category’s products before deleting the category.'},
+                status=status.HTTP_409_CONFLICT,
+            )
+        category.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
 
 
 class AdminOrderListView(APIView):
     permission_classes = [IsPlatformAdmin]
 
     def get(self, request):
-        qs = Order.objects.annotate(item_count=Count('items')).order_by('-order_date')
+        qs = Order.objects.select_related('user').annotate(item_count=Count('items')).order_by('-order_date')
+        return Response(OrderAdminSerializer(qs, many=True).data)
+
+
+class AdminShipmentListView(APIView):
+    permission_classes = [IsPlatformAdmin]
+
+    def get(self, request):
+        qs = (
+            Order.objects.filter(status__in=['processing', 'shipped', 'delivered'])
+            .select_related('user', 'shipment')
+            .annotate(item_count=Count('items'))
+            .order_by('-order_date')
+        )
         return Response(OrderAdminSerializer(qs, many=True).data)
 
 
@@ -233,6 +377,27 @@ class AdminOrderStatusView(APIView):
         order.status = status_value
         order.save(update_fields=['status'])
         return Response(OrderAdminSerializer(order).data)
+
+
+class AdminOrderTrackingView(APIView):
+    permission_classes = [IsPlatformAdmin]
+
+    def patch(self, request, order_id):
+        order = get_object_or_404(Order, id=order_id)
+        shipment = Shipment.objects.filter(order=order).first()
+        serializer = AdminShipmentSerializer(shipment, data=request.data, partial=True)
+        serializer.is_valid(raise_exception=True)
+        serializer.save(order=order)
+        if serializer.instance.status == Shipment.STATUS_DELIVERED:
+            next_order_status = 'delivered'
+        elif serializer.instance.status in {Shipment.STATUS_SHIPPED, Shipment.STATUS_IN_TRANSIT}:
+            next_order_status = 'shipped'
+        else:
+            next_order_status = 'processing'
+        if order.status != next_order_status:
+            order.status = next_order_status
+            order.save(update_fields=['status'])
+        return Response(AdminShipmentSerializer(serializer.instance).data)
 
 
 class AdminInvoiceView(APIView):
@@ -260,7 +425,14 @@ class AdminCustomerListView(APIView):
     permission_classes = [IsPlatformAdmin]
 
     def get(self, request):
-        qs = User.objects.annotate(order_count=Count('orders'), total_spent=Sum('orders__total_price')).order_by('-date_joined')
+        qs = User.objects.filter(
+            is_staff=False,
+            is_superuser=False,
+            admin_profile__isnull=True,
+        ).annotate(
+            order_count=Count('orders'),
+            total_spent=Sum('orders__total_price'),
+        ).order_by('-date_joined')
         return Response(CustomerAdminSerializer(qs, many=True).data)
 
 
@@ -268,74 +440,16 @@ class AdminCustomerStatusView(APIView):
     permission_classes = [IsPlatformAdmin]
 
     def patch(self, request, user_id):
-        user = get_object_or_404(User, id=user_id)
-        user.is_active = bool(request.data.get('is_active'))
+        is_active = request.data.get('is_active')
+        if not isinstance(is_active, bool):
+            return Response({'is_active': 'A true or false value is required.'}, status=status.HTTP_400_BAD_REQUEST)
+        user = get_object_or_404(
+            User.objects.filter(is_staff=False, is_superuser=False, admin_profile__isnull=True),
+            id=user_id,
+        )
+        user.is_active = is_active
         user.save(update_fields=['is_active'])
         return Response(CustomerAdminSerializer(user).data)
-
-
-class AdminPendingVendorListView(APIView):
-    """Return vendor applications that are waiting for a super-admin decision."""
-
-    permission_classes = [IsSuperAdmin]
-
-    def get(self, request):
-        vendors = (
-            Vendor.objects.select_related('user')
-            .filter(status=Vendor.STATUS_PENDING)
-            .order_by('-created_at')
-        )
-        return Response(PendingVendorSerializer(vendors, many=True).data)
-
-
-class AdminVendorHistoryListView(APIView):
-    """Return every vendor application so decisions remain visible in the dashboard."""
-
-    permission_classes = [IsSuperAdmin]
-
-    def get(self, request):
-        vendors = Vendor.objects.select_related('user').order_by('-updated_at')
-        return Response(PendingVendorSerializer(vendors, many=True).data)
-
-
-class AdminVendorVerificationActionView(APIView):
-    """Approve or reject an individual pending vendor application."""
-
-    permission_classes = [IsSuperAdmin]
-
-    def patch(self, request, vendor_id):
-        action = (request.data.get('action') or '').lower()
-        if action not in {'approve', 'reject'}:
-            return Response(
-                {'action': 'Use either "approve" or "reject".'},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-
-        vendor = get_object_or_404(
-            Vendor.objects.select_related('user'),
-            id=vendor_id,
-            status=Vendor.STATUS_PENDING,
-        )
-        approved = action == 'approve'
-
-        with transaction.atomic():
-            vendor.status = Vendor.STATUS_APPROVED if approved else Vendor.STATUS_REJECTED
-            vendor.save(update_fields=['status', 'updated_at'])
-            vendor.user.is_active = approved
-            vendor.user.save(update_fields=['is_active'])
-            LogEntry.objects.create(
-                user_id=request.user.id,
-                content_type_id=ContentType.objects.get_for_model(Vendor).id,
-                object_id=str(vendor.id),
-                object_repr=str(vendor),
-                action_flag=CHANGE,
-                change_message=f'Vendor verification action={action} from admin dashboard.',
-            )
-
-        return Response({
-            'message': f'Vendor {"approved" if approved else "rejected"}.',
-            'vendor': PendingVendorSerializer(vendor).data,
-        })
 
 
 class AdminInventoryView(APIView):
@@ -423,7 +537,7 @@ class AdminSettingsView(APIView):
         'shipping': {'default': 'Free shipping'},
         'tax': {'enabled': False, 'rate': 0},
         'promotions': [],
-        'payments': {'flutterwave': 'configured', 'paypal': 'dependency-installed'},
+        'payments': {'mobile_money': 'manual admin verification'},
     }
     # In-memory store (replace with a DB model for persistence across restarts)
     _store: dict = {}
@@ -457,7 +571,7 @@ class AdminTransactionsView(APIView):
                 'order_id': o.id,
                 'customer_name': o.customer_name,
                 'customer_email': o.customer_email,
-                'transaction_id': o.flutterwave_transaction_id or '—',
+                'payment_reference': o.flutterwave_transaction_id or '—',
                 'amount': float(o.total_price),
                 'status': o.status,
                 'date': o.order_date.strftime('%Y-%m-%d %H:%M'),
@@ -474,12 +588,25 @@ class AdminTransactionActionView(APIView):
         order = get_object_or_404(Order, id=order_id)
         action = request.data.get('action')
         if action == 'confirm':
+            newly_confirmed = order.status == 'pending'
             order.status = 'processing'
+            if newly_confirmed:
+                order.payment_confirmed_at = timezone.now()
+                order.payment_confirmed_by_email = request.user.email or ''
         elif action == 'reject':
+            newly_confirmed = False
             order.status = 'cancelled'
         else:
             return Response({'detail': 'Invalid action. Use confirm or reject.'}, status=status.HTTP_400_BAD_REQUEST)
-        order.save(update_fields=['status'])
+        update_fields = ['status']
+        if action == 'confirm' and newly_confirmed:
+            update_fields.extend(['payment_confirmed_at', 'payment_confirmed_by_email'])
+        order.save(update_fields=update_fields)
+        if action == 'confirm' and newly_confirmed and order.customer_email:
+            from .email_service import send_payment_receipt_email
+            from django.conf import settings
+            admin_email = request.user.email or settings.DEFAULT_FROM_EMAIL
+            transaction.on_commit(lambda: send_payment_receipt_email(order, admin_email))
         return Response({'order_id': order.id, 'status': order.status})
 
 
@@ -502,9 +629,10 @@ class AdminCustomerDeleteView(APIView):
                 status=status.HTTP_400_BAD_REQUEST,
             )
 
-        user = User.objects.filter(id=user_id).first()
-        if not user:
-            return Response({'detail': 'User not found.'}, status=status.HTTP_404_NOT_FOUND)
+        user = get_object_or_404(
+            User.objects.filter(is_staff=False, is_superuser=False, admin_profile__isnull=True),
+            id=user_id,
+        )
 
         user.delete()
         return Response(status=status.HTTP_204_NO_CONTENT)
@@ -551,130 +679,12 @@ class AdminAvatarView(APIView):
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 
-# ── Vendor Management ──────────────────────────────────────────────────────────
-
-class AdminVendorManagementListView(APIView):
-    """Full vendor list with product count, revenue, and payout history."""
-    permission_classes = [IsPlatformAdmin]
-
-    def get(self, request):
-        vendors = Vendor.objects.select_related('user').order_by('-created_at')
-        status_filter = request.query_params.get('status')
-        if status_filter:
-            vendors = vendors.filter(status=status_filter)
-        return Response(PendingVendorSerializer(vendors, many=True).data)
-
-
-class AdminVendorManagementDetailView(APIView):
-    """Single vendor detail: profile + products + payouts."""
-    permission_classes = [IsPlatformAdmin]
-
-    def get(self, request, vendor_id):
-        vendor = get_object_or_404(Vendor.objects.select_related('user'), id=vendor_id)
-        products = list(
-            vendor.products.values('id', 'name', 'price', 'stock', 'is_active')[:20]
-        )
-        payouts = list(
-            VendorPayout.objects.filter(vendor=vendor)
-            .values('id', 'amount', 'method', 'status', 'requested_at', 'processed_at')[:20]
-        )
-        top_products = (
-            OrderItem.objects.filter(product__vendor=vendor)
-            .values('product__name')
-            .annotate(qty=Sum('quantity'), rev=Sum(F('price') * F('quantity')))
-            .order_by('-rev')[:5]
-        )
-        return Response({
-            'vendor': PendingVendorSerializer(vendor).data,
-            'products': products,
-            'payouts': payouts,
-            'top_products': [
-                {'name': r['product__name'], 'quantity': r['qty'], 'revenue': float(r['rev'] or 0)}
-                for r in top_products
-            ],
-        })
-
-
-class AdminVendorActionView(APIView):
-    """Approve, reject, suspend, or delete a vendor."""
-    permission_classes = [IsSuperAdmin]
-
-    def patch(self, request, vendor_id):
-        action = (request.data.get('action') or '').lower()
-        if action not in {'approve', 'reject', 'suspend'}:
-            return Response({'action': 'Use approve, reject, or suspend.'}, status=status.HTTP_400_BAD_REQUEST)
-
-        vendor = get_object_or_404(Vendor.objects.select_related('user'), id=vendor_id)
-
-        with transaction.atomic():
-            if action == 'approve':
-                vendor.status = Vendor.STATUS_APPROVED
-                vendor.user.is_active = True
-            elif action == 'reject':
-                vendor.status = Vendor.STATUS_REJECTED
-                vendor.user.is_active = False
-            elif action == 'suspend':
-                vendor.status = 'rejected'  # reuse rejected to block access
-                vendor.user.is_active = False
-            vendor.save(update_fields=['status', 'updated_at'])
-            vendor.user.save(update_fields=['is_active'])
-            LogEntry.objects.create(
-                user_id=request.user.id,
-                content_type_id=ContentType.objects.get_for_model(Vendor).id,
-                object_id=str(vendor.id),
-                object_repr=str(vendor),
-                action_flag=CHANGE,
-                change_message=f'Admin vendor action={action}.',
-            )
-
-        return Response({'message': f'Vendor {action}d.', 'vendor': PendingVendorSerializer(vendor).data})
-
-    def delete(self, request, vendor_id):
-        vendor = get_object_or_404(Vendor, id=vendor_id)
-        LogEntry.objects.create(
-            user_id=request.user.id,
-            content_type_id=ContentType.objects.get_for_model(Vendor).id,
-            object_id=str(vendor.id),
-            object_repr=str(vendor),
-            action_flag=CHANGE,
-            change_message='Admin deleted vendor.',
-        )
-        vendor.delete()
-        return Response(status=status.HTTP_204_NO_CONTENT)
-
-
-class AdminVendorAnalyticsView(APIView):
-    """Vendor analytics: totals by status, top 5 by revenue."""
-    permission_classes = [IsPlatformAdmin]
-
-    def get(self, request):
-        total     = Vendor.objects.count()
-        approved  = Vendor.objects.filter(status='approved').count()
-        pending   = Vendor.objects.filter(status='pending').count()
-        rejected  = Vendor.objects.filter(status='rejected').count()
-        top5 = (
-            VendorOrder.objects.values('vendor__id', 'vendor__store_name')
-            .annotate(revenue=Sum('subtotal'), orders=Count('id'))
-            .order_by('-revenue')[:5]
-        )
-        return Response({
-            'totals': {'total': total, 'approved': approved, 'pending': pending, 'rejected': rejected},
-            'top_vendors': [
-                {'id': r['vendor__id'], 'store_name': r['vendor__store_name'],
-                 'revenue': float(r['revenue'] or 0), 'orders': r['orders']}
-                for r in top5
-            ],
-        })
-
-
-# ── Admin Refund Management ────────────────────────────────────────────────────
-
 class AdminRefundListView(APIView):
     permission_classes = [IsPlatformAdmin]
 
     def get(self, request):
         from .models import Refund
-        qs = Refund.objects.select_related('order', 'customer', 'vendor').order_by('-created_at')
+        qs = Refund.objects.select_related('order', 'customer').order_by('-created_at')
         status_f = request.query_params.get('status')
         if status_f:
             qs = qs.filter(status=status_f)
@@ -682,7 +692,6 @@ class AdminRefundListView(APIView):
             'id': r.id,
             'order_id': r.order_id,
             'customer': r.customer.username if r.customer else '',
-            'vendor': r.vendor.store_name if r.vendor else '',
             'status': r.status,
             'reason': r.reason,
             'notes': r.notes,
@@ -716,16 +725,9 @@ class AdminRefundReportsView(APIView):
         qs = Refund.objects.all()
         total = qs.count()
         by_status = {s: qs.filter(status=s).count() for s, _ in Refund.STATUS_CHOICES}
-        per_vendor = list(
-            qs.filter(vendor__isnull=False)
-            .values('vendor__store_name')
-            .annotate(count=Count('id'))
-            .order_by('-count')
-        )
         total_orders = Order.objects.count()
         return Response({
             'total_refunds': total,
             'refund_rate': round(total / total_orders * 100, 2) if total_orders else 0,
             'by_status': by_status,
-            'per_vendor': per_vendor,
         })

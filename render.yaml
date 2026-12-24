@@ -3,7 +3,7 @@ services:
     name: hardcore-fashion
     runtime: python
     rootDir: backend
-    buildCommand: pip install -r requirements.txt && python manage.py collectstatic --noinput && python manage.py migrate --no-input
+    buildCommand: pip install -r requirements.txt && python manage.py collectstatic --noinput --clear && python manage.py migrate --no-input && python manage.py seed_products
     startCommand: daphne -b 0.0.0.0 -p $PORT ecommerce.asgi:application
     envVars:
       - key: SECRET_KEY

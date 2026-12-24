@@ -25,10 +25,6 @@ class RequestSignupOtpView(APIView):
         serializer.is_valid(raise_exception=True)
 
         email = serializer.validated_data['email'].strip().lower()
-        username = serializer.validated_data['username'].strip()
-
-        if User.objects.filter(username__iexact=username).exists():
-            return Response({'username': 'Username is already taken.'}, status=status.HTTP_400_BAD_REQUEST)
 
         if User.objects.filter(email__iexact=email).exists():
             return Response({'email': 'Email is already registered.'}, status=status.HTTP_400_BAD_REQUEST)

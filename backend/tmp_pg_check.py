@@ -3,7 +3,7 @@ os.environ.setdefault('DJANGO_SETTINGS_MODULE', 'ecommerce.settings')
 import django
 django.setup()
 from django.db import connection
-print('vendor', connection.vendor)
+print('database backend', connection.vendor)
 with connection.cursor() as cursor:
     cursor.execute('SELECT version()')
     print('version', cursor.fetchone()[0])

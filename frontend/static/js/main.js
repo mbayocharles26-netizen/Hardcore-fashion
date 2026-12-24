@@ -89,17 +89,6 @@ function cartSkeletonTable(count = 3) {
   `;
 }
 
-function vendorSkeletonTableRows(count = 4) {
-  return Array.from({ length: count }).map(() => `
-    <div class="vendor-skeleton-row skeleton">
-      <div class="skeleton-cell" style="width:100px"></div>
-      <div class="skeleton-cell" style="width:160px"></div>
-      <div class="skeleton-cell" style="width:120px"></div>
-      <div class="skeleton-cell" style="width:120px"></div>
-    </div>
-  `).join('');
-}
-
 function showLoadingPlaceholder(containerId, placeholderHtml) {
   const container = document.getElementById(containerId);
   if (!container) return;
@@ -128,7 +117,7 @@ const getRefreshToken = () => localStorage.getItem('refresh_token');
 
 function setToken(token) {
   localStorage.setItem('token', token);
-  // Server-rendered pages, including the Flutterwave return page, read this
+  // Server-rendered pages, including the order confirmation page, read this
   // cookie while API requests use the Authorization header below.
   document.cookie = `access_token=${encodeURIComponent(token)}; path=/; SameSite=Lax`;
 }
@@ -178,11 +167,29 @@ function authHeaders() {
   return { 'Content-Type': 'application/json', ...(getToken() ? { Authorization: `Bearer ${getToken()}` } : {}) };
 }
 
+function accessTokenNeedsRefresh(token) {
+  try {
+    const encoded = token.split('.')[1].replace(/-/g, '+').replace(/_/g, '/');
+    const padded = encoded.padEnd(encoded.length + (4 - encoded.length % 4) % 4, '=');
+    const payload = JSON.parse(atob(padded));
+    return !Number.isFinite(payload.exp) || payload.exp * 1000 <= Date.now() + 30_000;
+  } catch {
+    return true;
+  }
+}
+
 async function apiFetch(path, options = {}, canRetry = true) {
+  const token = getToken();
+  if (canRetry && token && accessTokenNeedsRefresh(token) && !await refreshAccessToken()) {
+    removeToken();
+    updateNavAuth();
+  }
   const { headers: requestHeaders = {}, ...requestOptions } = options;
+  const headers = { ...authHeaders(), ...requestHeaders };
+  if (requestOptions.body instanceof FormData) delete headers['Content-Type'];
   const res = await fetch(API + path, {
     ...requestOptions,
-    headers: { ...authHeaders(), ...requestHeaders },
+    headers,
   });
 
   if (res.status === 401 && canRetry && path !== '/token/refresh/' && await refreshAccessToken()) {
@@ -300,8 +307,8 @@ function applyTheme(theme) {
   const navToggle = document.getElementById('theme-toggle');
   if (navToggle) { navToggle.textContent = icon; navToggle.title = title; }
 
-  // Admin / vendor sidebar toggles
-  ['admin-theme-btn', 'vendor-theme-btn', 'customer-theme-btn'].forEach(id => {
+  // Dashboard sidebar toggles
+  ['admin-theme-btn', 'customer-theme-btn'].forEach(id => {
     const btn = document.getElementById(id);
     if (btn) btn.textContent = `${icon} ${label}`;
   });

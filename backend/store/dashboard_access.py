@@ -16,7 +16,7 @@ def _has_admin_profile(user: User | None) -> bool:
 
 
 def get_role(user: User | None) -> str:
-    """Return one of: admin | vendor | customer."""
+    """Return one of: admin | customer."""
     if not user or not getattr(user, "is_authenticated", False):
         return "customer"
 
@@ -26,9 +26,6 @@ def get_role(user: User | None) -> str:
         or _has_admin_profile(user)
     ):
         return "admin"
-
-    if getattr(user, "vendor_profile", None):
-        return "vendor"
 
     return "customer"
 
@@ -41,12 +38,6 @@ def _has_admin_access(user: User | None) -> bool:
         or getattr(user, "is_staff", False)
         or _has_admin_profile(user)
     )
-
-
-def _has_vendor_access(user: User | None) -> bool:
-    if not user or not getattr(user, "is_authenticated", False):
-        return False
-    return bool(getattr(user, "vendor_profile", None))
 
 
 def _has_customer_access(user: User | None) -> bool:
@@ -70,8 +61,6 @@ def require_role(*, role: str):
             user = getattr(request, "user", None)
 
             if role == "admin" and not _has_admin_access(user):
-                return render(request, "403.html", status=403)
-            if role == "vendor" and not _has_vendor_access(user):
                 return render(request, "403.html", status=403)
             if role == "customer" and not _has_customer_access(user):
                 return render(request, "403.html", status=403)

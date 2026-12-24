@@ -179,22 +179,21 @@ push to main
 This project uses Django REST Framework throttling to protect the API from abuse.
 
 - Global throttling is enabled in `backend/ecommerce/settings.py`.
-- Unauthenticated clients are limited to `20/hour`.
-- Authenticated users are limited to `100/hour`.
-- Sensitive endpoints such as login, OTP, and payment initialization have stricter limits.
-- Vendors also have a dedicated `VendorRateThrottle` for vendor-scoped rate limiting.
+- Unauthenticated clients are limited to `500/hour`.
+- Authenticated users are limited to `2,000/hour`.
+- Login and OTP endpoints are limited to `100/hour`; payment endpoints are limited to `200/hour`.
 
 If you deploy multiple app instances, using a shared cache backend such as Redis is recommended for consistent throttling across servers.
 
 ## Row-Level Security (RLS)
 
-This application includes PostgreSQL Row-Level Security for per-user and per-vendor access control.
+This application includes PostgreSQL Row-Level Security for per-user access control.
 
 - RLS session variables are set in `backend/store/middleware.py` by `PostgresRLSMiddleware`.
 - Policies are created automatically by the migration `backend/store/migrations/0008_rls_policies.py`.
 - Customers may only access their own orders.
-- Vendors may only access their own products, vendor orders, and vendor notifications.
-- Admin users are granted unrestricted access through role-aware policies.
+- Customers may only access their own orders.
+- Admin users can manage the storefront and its records.
 
 > Run `python manage.py migrate` after switching to PostgreSQL to install the RLS policies.
 
@@ -204,5 +203,4 @@ The frontend now uses skeleton loaders for a smoother loading experience.
 
 - Home page product cards and category filters show animated shimmer placeholders while API data loads.
 - Cart page displays table row skeletons until the cart response arrives.
-- Vendor dashboard shows skeleton metrics, chart, and table placeholders while vendor data fetches.
 - Skeleton styles are defined in `frontend/static/css/style.css` using a reusable `.skeleton` shimmer utility.

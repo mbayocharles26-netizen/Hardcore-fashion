@@ -71,56 +71,8 @@ class Category(models.Model):
         return self.name
 
 
-class Vendor(models.Model):
-    STATUS_PENDING  = 'pending'
-    STATUS_APPROVED = 'approved'
-    STATUS_REJECTED = 'rejected'
-    STATUS_CHOICES  = [
-        (STATUS_PENDING,  'Pending'),
-        (STATUS_APPROVED, 'Approved'),
-        (STATUS_REJECTED, 'Rejected'),
-    ]
-
-    user            = models.OneToOneField(User, on_delete=models.CASCADE, related_name='vendor_profile')
-    store_name      = models.CharField(max_length=200)
-    description     = models.TextField(blank=True, default='')
-    email           = models.EmailField(max_length=254, blank=True, default='')
-    phone           = models.CharField(max_length=30, blank=True, default='')
-    address         = models.TextField(blank=True, default='')
-    logo            = models.ImageField(upload_to='vendors/logos/', blank=True, null=True)
-    commission_rate = models.DecimalField(max_digits=5, decimal_places=2, default=10)
-    payout_method   = models.CharField(max_length=50, blank=True, default='',
-                                       help_text='flutterwave | paypal | mobile_money | bank_transfer')
-    payout_details  = models.JSONField(default=dict, blank=True,
-                                       help_text='Gateway-specific account details')
-    status          = models.CharField(max_length=20, choices=STATUS_CHOICES, default=STATUS_PENDING)
-    created_at      = models.DateTimeField(auto_now_add=True)
-    updated_at      = models.DateTimeField(auto_now=True)
-
-    class Meta:
-        ordering = ['-created_at']
-
-    def __str__(self):
-        return self.store_name
-
-    @property
-    def is_approved(self):
-        return self.status == self.STATUS_APPROVED
-
-
-class VendorVerification(Vendor):
-    """Proxy used to expose the pending-vendor review queue in Django admin."""
-
-    class Meta:
-        proxy = True
-        verbose_name = 'Verify vendor'
-        verbose_name_plural = 'Verify vendors'
-
-
 class Product(models.Model):
     category         = models.ForeignKey(Category, on_delete=models.CASCADE, related_name='products')
-    vendor           = models.ForeignKey(Vendor, on_delete=models.CASCADE, related_name='products',
-                                         null=True, blank=True)
     name             = models.CharField(max_length=200)
     slug             = models.SlugField(unique=True)
     description      = models.TextField()
@@ -152,6 +104,46 @@ class Product(models.Model):
         return round(agg['avg'] or 0, 1)
 
 
+class ProductImage(models.Model):
+    product = models.ForeignKey(Product, on_delete=models.CASCADE, related_name='gallery_images')
+    image = models.ImageField(upload_to='products/gallery/')
+    sort_order = models.PositiveSmallIntegerField(default=0)
+    uploaded_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['sort_order', 'id']
+
+    def __str__(self):
+        return f'Image {self.sort_order + 1} for {self.product.name}'
+
+
+class ArchiveMedia(models.Model):
+    title = models.CharField(max_length=160)
+    caption = models.TextField(blank=True, default='')
+    image = models.ImageField(upload_to='archives/images/', blank=True, null=True)
+    video = models.FileField(upload_to='archives/videos/', blank=True, null=True)
+    is_featured = models.BooleanField(default=False, help_text='Show this item in the homepage slideshow')
+    is_active = models.BooleanField(default=True, help_text='Visible on the public Archives page')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created_at']
+        verbose_name = 'archive item'
+        verbose_name_plural = 'archive items'
+
+    def clean(self):
+        from django.core.exceptions import ValidationError
+        if bool(self.image) == bool(self.video):
+            raise ValidationError('Upload exactly one image or video for each archive item.')
+
+    @property
+    def media_type(self):
+        return 'video' if self.video else 'image'
+
+    def __str__(self):
+        return self.title
+
+
 # ── Orders ─────────────────────────────────────────────────────────────────────
 
 class Order(models.Model):
@@ -179,6 +171,8 @@ class Order(models.Model):
     # Frozen snapshot of the shipping address at checkout time
     shipping_address           = models.JSONField(default=dict, blank=True)
     order_date                 = models.DateTimeField(auto_now_add=True)
+    payment_confirmed_at       = models.DateTimeField(blank=True, null=True)
+    payment_confirmed_by_email = models.EmailField(max_length=254, blank=True, default='')
     status                     = models.CharField(max_length=20, choices=STATUS_CHOICES, default='pending')
     payment_method             = models.CharField(max_length=20, choices=PAYMENT_METHOD_CHOICES,
                                                   blank=True, default='')
@@ -232,40 +226,6 @@ class Shipment(models.Model):
         super().save(*args, **kwargs)
 
 
-class VendorOrder(models.Model):
-    STATUS_CHOICES = [
-        ('pending',    'Pending'),
-        ('processing', 'Processing'),
-        ('shipped',    'Shipped'),
-        ('delivered',  'Delivered'),
-        ('cancelled',  'Cancelled'),
-    ]
-
-    order           = models.ForeignKey(Order, on_delete=models.CASCADE, related_name='vendor_orders')
-    vendor          = models.ForeignKey(Vendor, on_delete=models.CASCADE, related_name='vendor_orders')
-    subtotal        = models.DecimalField(max_digits=10, decimal_places=2, default=0)
-    vendor_earnings = models.DecimalField(max_digits=10, decimal_places=2, default=0)
-    status          = models.CharField(max_length=20, choices=STATUS_CHOICES, default='pending')
-    tracking_number = models.CharField(max_length=128, blank=True, default='')
-    shipped_at      = models.DateTimeField(blank=True, null=True)
-    delivered_at    = models.DateTimeField(blank=True, null=True)
-    created_at      = models.DateTimeField(auto_now_add=True)
-    updated_at      = models.DateTimeField(auto_now=True)
-
-    class Meta:
-        ordering = ['-created_at']
-        unique_together = ('order', 'vendor')
-
-    def __str__(self):
-        return f'VendorOrder order={self.order_id} vendor={self.vendor_id}'
-
-    def save(self, *args, **kwargs):
-        if self.subtotal and self.vendor_id:
-            rate = self.vendor.commission_rate / 100
-            self.vendor_earnings = self.subtotal * (1 - rate)
-        super().save(*args, **kwargs)
-
-
 class OrderItem(models.Model):
     order    = models.ForeignKey(Order, on_delete=models.CASCADE, related_name='items')
     product  = models.ForeignKey(Product, on_delete=models.CASCADE)
@@ -273,8 +233,8 @@ class OrderItem(models.Model):
     price    = models.DecimalField(max_digits=10, decimal_places=2)
 
     @property
-    def vendor(self):
-        return self.product.vendor
+    def line_total(self):
+        return self.price * self.quantity
 
     def __str__(self):
         return f'{self.quantity}x {self.product.name}'
@@ -519,137 +479,6 @@ class OTPVerification(models.Model):
         return f'OTPVerification email={self.email} purpose={self.purpose}'
 
 
-# ── Vendor extended models ─────────────────────────────────────────────────────
-
-class VendorStaffMember(models.Model):
-    ROLE_OWNER   = 'owner'
-    ROLE_MANAGER = 'manager'
-    ROLE_STAFF   = 'staff'
-    ROLE_CHOICES = [
-        (ROLE_OWNER,   'Owner'),
-        (ROLE_MANAGER, 'Manager'),
-        (ROLE_STAFF,   'Staff'),
-    ]
-
-    vendor     = models.ForeignKey(Vendor, on_delete=models.CASCADE, related_name='staff_members')
-    user       = models.ForeignKey(User, on_delete=models.CASCADE, related_name='vendor_staff_roles')
-    role       = models.CharField(max_length=20, choices=ROLE_CHOICES, default=ROLE_STAFF)
-    is_active  = models.BooleanField(default=True)
-    created_at = models.DateTimeField(auto_now_add=True)
-
-    class Meta:
-        unique_together = ('vendor', 'user')
-        ordering = ['vendor', 'role']
-
-    def __str__(self):
-        return f'{self.user.username} @ {self.vendor.store_name} ({self.role})'
-
-
-class VendorDocument(models.Model):
-    DOC_REGISTRATION = 'registration'
-    DOC_TAX          = 'tax'
-    DOC_ID           = 'identity'
-    DOC_OTHER        = 'other'
-    DOC_CHOICES      = [
-        (DOC_REGISTRATION, 'Business Registration'),
-        (DOC_TAX,          'Tax Certificate'),
-        (DOC_ID,           'Identity Document'),
-        (DOC_OTHER,        'Other'),
-    ]
-    STATUS_PENDING  = 'pending'
-    STATUS_APPROVED = 'approved'
-    STATUS_REJECTED = 'rejected'
-    STATUS_CHOICES  = [
-        (STATUS_PENDING,  'Pending'),
-        (STATUS_APPROVED, 'Approved'),
-        (STATUS_REJECTED, 'Rejected'),
-    ]
-
-    vendor      = models.ForeignKey(Vendor, on_delete=models.CASCADE, related_name='documents')
-    doc_type    = models.CharField(max_length=20, choices=DOC_CHOICES, default=DOC_OTHER)
-    file        = models.FileField(upload_to='vendors/documents/')
-    status      = models.CharField(max_length=20, choices=STATUS_CHOICES, default=STATUS_PENDING)
-    reviewed_by = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True,
-                                    related_name='reviewed_vendor_docs')
-    reviewed_at = models.DateTimeField(blank=True, null=True)
-    notes       = models.TextField(blank=True, default='')
-    uploaded_at = models.DateTimeField(auto_now_add=True)
-
-    class Meta:
-        ordering = ['-uploaded_at']
-
-    def __str__(self):
-        return f'{self.vendor.store_name} — {self.doc_type}'
-
-
-class VendorPayout(models.Model):
-    STATUS_REQUESTED  = 'requested'
-    STATUS_PROCESSING = 'processing'
-    STATUS_COMPLETED  = 'completed'
-    STATUS_FAILED     = 'failed'
-    STATUS_CHOICES    = [
-        (STATUS_REQUESTED,  'Requested'),
-        (STATUS_PROCESSING, 'Processing'),
-        (STATUS_COMPLETED,  'Completed'),
-        (STATUS_FAILED,     'Failed'),
-    ]
-    METHOD_CHOICES = [
-        ('flutterwave',   'Flutterwave'),
-        ('paypal',        'PayPal'),
-        ('mobile_money',  'Mobile Money'),
-        ('bank_transfer', 'Bank Transfer'),
-    ]
-
-    vendor         = models.ForeignKey(Vendor, on_delete=models.CASCADE, related_name='payouts')
-    amount         = models.DecimalField(max_digits=12, decimal_places=2)
-    method         = models.CharField(max_length=20, choices=METHOD_CHOICES)
-    status         = models.CharField(max_length=20, choices=STATUS_CHOICES, default=STATUS_REQUESTED)
-    reference      = models.CharField(max_length=128, blank=True, default='')
-    payout_details = models.JSONField(default=dict, blank=True)
-    requested_at   = models.DateTimeField(auto_now_add=True)
-    processed_at   = models.DateTimeField(blank=True, null=True)
-    notes          = models.TextField(blank=True, default='')
-
-    class Meta:
-        ordering = ['-requested_at']
-
-    def __str__(self):
-        return f'Payout #{self.id} — {self.vendor.store_name} — {self.amount}'
-
-
-class VendorNotification(models.Model):
-    TYPE_NEW_ORDER = 'new_order'
-    TYPE_LOW_STOCK = 'low_stock'
-    TYPE_PAYMENT   = 'payment'
-    TYPE_PAYOUT    = 'payout'
-    TYPE_REVIEW    = 'review'
-    TYPE_SYSTEM    = 'system'
-    TYPE_CHOICES   = [
-        (TYPE_NEW_ORDER, 'New Order'),
-        (TYPE_LOW_STOCK, 'Low Stock'),
-        (TYPE_PAYMENT,   'Payment Confirmed'),
-        (TYPE_PAYOUT,    'Payout Update'),
-        (TYPE_REVIEW,    'New Review'),
-        (TYPE_SYSTEM,    'System'),
-    ]
-
-    vendor     = models.ForeignKey(Vendor, on_delete=models.CASCADE, related_name='notifications')
-    type       = models.CharField(max_length=20, choices=TYPE_CHOICES, default=TYPE_SYSTEM)
-    title      = models.CharField(max_length=200)
-    body       = models.TextField(blank=True, default='')
-    is_read    = models.BooleanField(default=False)
-    link       = models.CharField(max_length=255, blank=True, default='')
-    created_at = models.DateTimeField(auto_now_add=True)
-
-    class Meta:
-        ordering = ['-created_at']
-
-    def __str__(self):
-        return f'VendorNotification vendor={self.vendor_id} type={self.type}'
-
-
-# ── Refunds ───────────────────────────────────────────────────────────────────
-
 class Refund(models.Model):
     STATUS_PENDING   = 'pending'
     STATUS_APPROVED  = 'approved'
@@ -664,8 +493,6 @@ class Refund(models.Model):
 
     order      = models.ForeignKey(Order, on_delete=models.CASCADE, related_name='refunds')
     customer   = models.ForeignKey(User, on_delete=models.SET_NULL, null=True, blank=True,
-                                   related_name='refunds')
-    vendor     = models.ForeignKey(Vendor, on_delete=models.SET_NULL, null=True, blank=True,
                                    related_name='refunds')
     status     = models.CharField(max_length=20, choices=STATUS_CHOICES, default=STATUS_PENDING)
     reason     = models.TextField()

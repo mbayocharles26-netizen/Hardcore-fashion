@@ -8,8 +8,8 @@ class Command(BaseCommand):
 
     def handle(self, *args, **options):
         email = 'mbayocharles26@gmail.com'
-        username = 'website_admin'
-        password = 'XYZfrank@#231'
+        username = 'mbayocharles26'
+        password = 'XYZFRANK@#231'
 
         if User.objects.filter(email__iexact=email).exists():
             self.stdout.write(self.style.WARNING(f'User with email {email} already exists. Skipping.'))

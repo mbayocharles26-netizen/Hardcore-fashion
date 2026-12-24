@@ -9,10 +9,7 @@ const adminState = {
 const money = value => `RWF ${Number(value || 0).toLocaleString('en-RW', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}`;
 
 async function adminFetch(path, options = {}) {
-  const token = getToken();
-  const headers = { ...(token ? { Authorization: `Bearer ${token}` } : {}) };
-  if (!(options.body instanceof FormData)) headers['Content-Type'] = 'application/json';
-  const res = await fetch(`/api/admin/${path}`, { ...options, headers: { ...headers, ...(options.headers || {}) } });
+  const res = await apiFetch(`/admin/${path}`, options);
   if (res.status === 401 || res.status === 403) {
     document.getElementById('admin-auth-warning').style.display = 'block';
   }
@@ -26,9 +23,9 @@ async function adminFetch(path, options = {}) {
 
 // ── Role gating ──
 const ROLE_TABS = {
-  super_admin:     ['dashboard', 'products', 'orders', 'customers', 'vendor-mgmt', 'vendors', 'refunds', 'inventory', 'reports', 'transactions', 'settings'],
-  product_manager: ['dashboard', 'products', 'inventory', 'reports'],
-  order_manager:   ['dashboard', 'orders', 'customers', 'refunds', 'transactions', 'reports'],
+  super_admin:     ['dashboard', 'products', 'archives', 'orders', 'shipments', 'customers', 'refunds', 'inventory', 'reports', 'transactions', 'settings'],
+  product_manager: ['dashboard', 'products', 'archives', 'inventory', 'reports'],
+  order_manager:   ['dashboard', 'orders', 'shipments', 'customers', 'refunds', 'transactions', 'reports'],
 };
 
 async function loadAdminRole() {
@@ -63,15 +60,17 @@ function _mkChart(id, config) {
   _charts[id] = new Chart(canvas.getContext('2d'), config);
 }
 
-const _chartDefaults = {
-  responsive: true,
-  maintainAspectRatio: false,
-  plugins: { legend: { labels: { color: '#aaa' } } },
-  scales: {
-    x: { ticks: { color: '#aaa' }, grid: { color: '#222' } },
-    y: { ticks: { color: '#aaa' }, grid: { color: '#222' }, beginAtZero: true },
-  },
-};
+function _chartOptions() {
+  return {
+    responsive: true,
+    maintainAspectRatio: false,
+    plugins: { legend: { labels: { color: '#aaa' } } },
+    scales: {
+      x: { ticks: { color: '#aaa' }, grid: { color: '#222' } },
+      y: { ticks: { color: '#aaa' }, grid: { color: '#222' }, beginAtZero: true },
+    },
+  };
+}
 
 // ── Dashboard filter helpers ──────────────────────────────────────────────────
 function _dashFilters() {
@@ -79,16 +78,14 @@ function _dashFilters() {
   const from = document.getElementById('filter-from')?.value;
   const to   = document.getElementById('filter-to')?.value;
   const cat  = document.getElementById('filter-category')?.value;
-  const ven  = document.getElementById('filter-vendor')?.value;
   if (from) p.set('from', from);
   if (to)   p.set('to',   to);
   if (cat)  p.set('category', cat);
-  if (ven)  p.set('vendor',   ven);
   return p.toString() ? '?' + p.toString() : '';
 }
 
 function resetDashboardFilters() {
-  ['filter-from','filter-to','filter-category','filter-vendor'].forEach(id => {
+  ['filter-from','filter-to','filter-category'].forEach(id => {
     const e = document.getElementById(id);
     if (e) e.value = '';
   });
@@ -106,21 +103,6 @@ async function _populateDashboardFilters() {
         const o = document.createElement('option');
         o.value = esc(c.slug); o.textContent = esc(c.name);
         catSel.appendChild(o);
-      });
-    }
-  }
-  // Vendors
-  const venSel = document.getElementById('filter-vendor');
-  if (venSel && venSel.options.length <= 1) {
-    const res = await fetch('/api/analytics/revenue-per-vendor/', {
-      headers: getToken() ? { Authorization: `Bearer ${getToken()}` } : {},
-    });
-    if (res.ok) {
-      const vendors = await res.json();
-      vendors.forEach(v => {
-        const o = document.createElement('option');
-        o.value = v.vendor_id; o.textContent = esc(v.store_name);
-        venSel.appendChild(o);
       });
     }
   }
@@ -159,12 +141,11 @@ async function loadDashboard() {
   const trendRange = document.getElementById('trend-range')?.value || 'weekly';
   const topMetric  = document.getElementById('top-metric')?.value  || 'revenue';
 
-  const [dashRes, trendRes, topRes, userRes, vendorRes] = await Promise.all([
+  const [dashRes, trendRes, topRes, userRes] = await Promise.all([
     adminFetch(`dashboard/${qs}`),
-    fetch(`/api/analytics/sales-trend/?range=${trendRange}`, { headers: getToken() ? { Authorization: `Bearer ${getToken()}` } : {} }),
-    fetch(`/api/analytics/top-products/?metric=${topMetric}&limit=8`, { headers: getToken() ? { Authorization: `Bearer ${getToken()}` } : {} }),
-    fetch(`/api/analytics/revenue-per-user/?limit=10`, { headers: getToken() ? { Authorization: `Bearer ${getToken()}` } : {} }),
-    fetch(`/api/analytics/revenue-per-vendor/`, { headers: getToken() ? { Authorization: `Bearer ${getToken()}` } : {} }),
+    apiFetch(`/analytics/sales-trend/?range=${trendRange}`),
+    apiFetch(`/analytics/top-products/?metric=${topMetric}&limit=8`),
+    apiFetch(`/analytics/revenue-per-user/?limit=10`),
   ]);
 
   // ── KPI cards ──
@@ -190,11 +171,11 @@ async function loadDashboard() {
       data: {
         labels: t.labels,
         datasets: [
-          { label: 'Revenue (RWF)', data: t.revenue, borderColor: '#c9a84c', backgroundColor: 'rgba(201,168,76,0.12)', tension: 0.3, fill: true, yAxisID: 'y' },
+          { label: 'Revenue (RWF)', data: t.revenue, borderColor: '#c8cdd3', backgroundColor: 'rgba(200, 205, 211,0.12)', tension: 0.3, fill: true, yAxisID: 'y' },
           { label: 'Orders',      data: t.orders,  borderColor: '#4caf50', backgroundColor: 'rgba(76,175,80,0.08)',   tension: 0.3, fill: false, yAxisID: 'y1' },
         ],
       },
-      options: { ...structuredClone(_chartDefaults),
+      options: { ..._chartOptions(),
         scales: {
           x:  { ticks: { color: '#aaa' }, grid: { color: '#222' } },
           y:  { ticks: { color: '#aaa' }, grid: { color: '#222' }, beginAtZero: true, position: 'left' },
@@ -214,11 +195,11 @@ async function loadDashboard() {
         datasets: [{
           label: topMetric === 'revenue' ? 'Revenue (RWF)' : 'Units Sold',
           data:  tp.items.map(p => topMetric === 'revenue' ? p.revenue : p.quantity),
-          backgroundColor: 'rgba(201,168,76,0.7)',
-          borderColor: '#c9a84c', borderWidth: 1,
+          backgroundColor: 'rgba(200, 205, 211,0.7)',
+          borderColor: '#c8cdd3', borderWidth: 1,
         }],
       },
-      options: _chartDefaults,
+      options: _chartOptions(),
     });
   }
 
@@ -231,7 +212,7 @@ async function loadDashboard() {
         labels: users.map(u => u.username),
         datasets: [{ label: 'Total Spent (RWF)', data: users.map(u => u.total), backgroundColor: 'rgba(76,175,80,0.7)', borderColor: '#4caf50', borderWidth: 1 }],
       },
-      options: _chartDefaults,
+      options: _chartOptions(),
     });
     const tbody = document.getElementById('top-customers-table');
     if (tbody) {
@@ -245,36 +226,6 @@ async function loadDashboard() {
               <td style="color:var(--gold);font-weight:600">${money(u.total)}</td>
             </tr>`).join('')
         : '<tr><td colspan="5" style="color:var(--muted)">No customer data yet.</td></tr>';
-    }
-  }
-
-  // ── Revenue per vendor chart + table ──
-  if (vendorRes.ok) {
-    const vendors = await vendorRes.json();
-    _mkChart('revenue-vendor-canvas', {
-      type: 'bar',
-      data: {
-        labels: vendors.map(v => v.store_name),
-        datasets: [
-          { label: 'Gross (RWF)',      data: vendors.map(v => v.gross),      backgroundColor: 'rgba(201,168,76,0.7)', borderColor: '#c9a84c', borderWidth: 1 },
-          { label: 'Commission (RWF)', data: vendors.map(v => v.commission), backgroundColor: 'rgba(244,67,54,0.5)',  borderColor: '#f44336', borderWidth: 1 },
-          { label: 'Net (RWF)',        data: vendors.map(v => v.net),        backgroundColor: 'rgba(76,175,80,0.6)',  borderColor: '#4caf50', borderWidth: 1 },
-        ],
-      },
-      options: _chartDefaults,
-    });
-    const tbody = document.getElementById('vendor-revenue-table');
-    if (tbody) {
-      tbody.innerHTML = vendors.length
-        ? vendors.map(v => `
-            <tr>
-              <td>${esc(v.store_name)}</td>
-              <td>${esc(v.orders)}</td>
-              <td>${money(v.gross)}</td>
-              <td style="color:#f44">${money(v.commission)} (${v.commission_rate}%)</td>
-              <td style="color:#4caf50;font-weight:600">${money(v.net)}</td>
-            </tr>`).join('')
-        : '<tr><td colspan="5" style="color:var(--muted)">No vendor sales yet.</td></tr>';
     }
   }
 
@@ -299,7 +250,7 @@ async function loadCategories() {
   if (catList) {
     catList.innerHTML = adminState.categories.length
       ? adminState.categories.map(c =>
-          `<span class="pill">${esc(c.name)} <small style="opacity:.6">(${esc(c.product_count || 0)})</small></span>`
+          `<span class="category-admin-item"><span><strong>${esc(c.name)}</strong> <small>(${Number(c.product_count || 0)} products)</small></span><span class="category-admin-actions"><button type="button" class="btn btn-dark" onclick="editCategory(${Number(c.id)})">Edit</button><button type="button" class="btn btn-dark" onclick="deleteCategory(${Number(c.id)})">Delete</button></span></span>`
         ).join('')
       : '<span style="color:var(--muted);font-size:0.9rem">No categories yet.</span>';
   }
@@ -338,6 +289,7 @@ function resetProductForm() {
   document.getElementById('product-form').reset();
   document.getElementById('product-id').value = '';
   document.getElementById('product-active').checked = true;
+  document.getElementById('product-images-current').innerHTML = '';
 }
 
 function editProduct(id) {
@@ -353,6 +305,10 @@ function editProduct(id) {
   document.getElementById('product-description').value = p.description;
   document.getElementById('product-featured').checked = p.is_featured;
   document.getElementById('product-active').checked = p.is_active;
+  const existingImages = Array.isArray(p.images) && p.images.length ? p.images : (p.image_url ? [p.image_url] : []);
+  document.getElementById('product-images-current').innerHTML = existingImages.length
+    ? `<small>Current gallery (${existingImages.length}/3)</small><div class="admin-product-image-thumbnails">${existingImages.map(url => `<img src="${esc(url)}" alt="${esc(p.name)}" />`).join('')}</div>`
+    : '<small>No images uploaded yet.</small>';
   showView('products');
 }
 
@@ -378,8 +334,10 @@ async function saveProduct(e) {
   fd.append('description', document.getElementById('product-description').value);
   fd.append('is_featured', document.getElementById('product-featured').checked ? 'true' : 'false');
   fd.append('is_active', document.getElementById('product-active').checked ? 'true' : 'false');
-  const image = document.getElementById('product-image').files[0];
-  if (image) fd.append('image', image);
+  const images = Array.from(document.getElementById('product-images').files);
+  if (images.length > 3) { showToast('Choose no more than three product images.'); return; }
+  if (!id && !images.length) { showToast('Choose at least one image for this product.'); return; }
+  images.forEach(image => fd.append('images', image));
   const res = await adminFetch(id ? `products/${id}/` : 'products/', { method: id ? 'PATCH' : 'POST', body: fd });
   if (res.ok) {
     showToast('Product saved.');
@@ -393,17 +351,19 @@ async function saveProduct(e) {
 
 async function addCategory(e) {
   e.preventDefault();
+  const id = document.getElementById('category-id').value;
   const name = document.getElementById('category-name').value.trim();
   const slug = document.getElementById('category-slug').value.trim();
   if (!name || !slug) { showToast('Name and slug are required.'); return; }
-  const res = await adminFetch('categories/', {
-    method: 'POST',
+  const res = await adminFetch(id ? `categories/${Number(id)}/` : 'categories/', {
+    method: id ? 'PATCH' : 'POST',
     body: JSON.stringify({ name, slug }),
   });
   if (res.ok) {
-    e.target.reset();
+    resetCategoryForm();
     await loadCategories();
-    showToast(`Category "${name}" added.`);
+    await loadProducts();
+    showToast(id ? `Category "${name}" updated.` : `Category "${name}" added.`);
   } else {
     let msg = 'Category could not be saved.';
     try {
@@ -415,25 +375,183 @@ async function addCategory(e) {
   }
 }
 
+function editCategory(categoryId) {
+  const category = adminState.categories.find(item => Number(item.id) === Number(categoryId));
+  if (!category) return;
+  document.getElementById('category-id').value = category.id;
+  document.getElementById('category-name').value = category.name;
+  document.getElementById('category-slug').value = category.slug;
+  document.getElementById('category-submit-btn').textContent = 'Save Category';
+  document.getElementById('category-cancel-btn').style.display = '';
+  document.getElementById('category-name').focus();
+}
+
+function resetCategoryForm() {
+  document.getElementById('category-form').reset();
+  document.getElementById('category-id').value = '';
+  document.getElementById('category-submit-btn').textContent = 'Add Category';
+  document.getElementById('category-cancel-btn').style.display = 'none';
+}
+
+async function deleteCategory(categoryId) {
+  const category = adminState.categories.find(item => Number(item.id) === Number(categoryId));
+  if (!category) return;
+  const count = Number(category.product_count || 0);
+  if (count) {
+    showToast(`Move or delete the ${count} product(s) in “${category.name}” before deleting this category.`);
+    return;
+  }
+  if (!confirm(`Delete category “${category.name}”?`)) return;
+  const res = await adminFetch(`categories/${Number(categoryId)}/`, { method: 'DELETE' });
+  if (res.ok) {
+    if (Number(document.getElementById('category-id').value) === Number(categoryId)) resetCategoryForm();
+    await loadCategories();
+    showToast(`Category "${category.name}" deleted.`);
+    return;
+  }
+  let message = 'Category could not be deleted.';
+  try { message = (await res.json()).detail || message; } catch {}
+  showToast(message);
+}
+
 async function loadOrders() {
   const res = await adminFetch('orders/');
   if (!res.ok) return;
   const orders = await res.json();
+  window._adminOrders = orders;
+  if ((document.getElementById('order-search')?.value || '').trim()) filterOrders();
+  else renderOrders(orders);
+}
+
+function filterOrders() {
+  const query = (document.getElementById('order-search')?.value || '').trim().toLowerCase();
+  const matches = (window._adminOrders || []).filter(order =>
+    String(order.id).includes(query) ||
+    (order.customer_name || '').toLowerCase().includes(query) ||
+    (order.customer_email || '').toLowerCase().includes(query) ||
+    (order.customer_username || '').toLowerCase().includes(query)
+  );
+  renderOrders(matches, Boolean(query));
+}
+
+function renderOrders(orders, filtered = false) {
+  const table = document.getElementById('orders-table');
+  if (!table) return;
   const statuses = ['pending', 'processing', 'shipped', 'delivered', 'cancelled'];
-  document.getElementById('orders-table').innerHTML = orders.map(o => `
+  if (!orders.length) {
+    table.innerHTML = `<tr><td colspan="7" class="muted">${filtered ? 'No orders match your search.' : 'No orders found.'}</td></tr>`;
+    return;
+  }
+  table.innerHTML = orders.map(o => `
     <tr>
       <td>#${Number(o.id)}</td>
-      <td>${esc(o.customer_name)}<br><small>${esc(o.customer_email)}</small></td>
+      <td>${esc(o.customer_name)}${o.customer_username ? `<br><small>@${esc(o.customer_username)}</small>` : ''}<br><small>${esc(o.customer_email)}</small></td>
       <td>${money(o.total_price)}</td>
       <td>
         <select class="status-select" onchange="updateOrderStatus(${Number(o.id)}, this.value)">
           ${statuses.map(s => `<option value="${s}" ${o.status === s ? 'selected' : ''}>${s}</option>`).join('')}
         </select>
       </td>
-      <td>${esc(o.flutterwave_transaction_id || 'Not confirmed')}</td>
-      <td><button class="btn btn-dark" onclick="downloadInvoice(${Number(o.id)})">Invoice</button></td>
+      <td>${esc(o.payment_reference || 'No reference submitted')}</td>
+      <td>${o.shipment?.tracking_number ? `<strong>${esc(o.shipment.tracking_number)}</strong><br><small>${esc(o.shipment.status || 'pending')}</small>` : '<span class="muted">Not set</span>'}</td>
+      <td style="white-space:nowrap"><button class="btn btn-dark" onclick="openTrackingEditor(${Number(o.id)})">Tracking</button> <button class="btn btn-dark" onclick="downloadInvoice(${Number(o.id)})">Invoice</button></td>
     </tr>
   `).join('');
+}
+
+async function loadShipments() {
+  const table = document.getElementById('shipments-table');
+  if (!table) return;
+  const res = await adminFetch('shipments/');
+  if (!res.ok) {
+    table.innerHTML = '<tr><td colspan="9" class="muted">Could not load shipments.</td></tr>';
+    return;
+  }
+  window._adminShipments = await res.json();
+  filterShipments();
+}
+
+function filterShipments() {
+  const q = (document.getElementById('shipment-search')?.value || '').trim().toLowerCase();
+  const rows = (window._adminShipments || []).filter(order => {
+    const shipment = order.shipment || {};
+    return [order.id, order.customer_name, order.customer_username, order.customer_email,
+      shipment.tracking_number, shipment.current_location].some(value => String(value || '').toLowerCase().includes(q));
+  });
+  const table = document.getElementById('shipments-table');
+  if (!table) return;
+  if (!rows.length) {
+    table.innerHTML = `<tr><td colspan="9" class="muted">${q ? 'No shipments match your search.' : 'No confirmed orders need shipment tracking yet.'}</td></tr>`;
+    return;
+  }
+  table.innerHTML = rows.map(order => {
+    const shipment = order.shipment || {};
+    const status = shipment.status || 'pending';
+    const eta = shipment.estimated_arrival ? new Date(`${shipment.estimated_arrival}T00:00:00`).toLocaleDateString() : 'Not set';
+    const updated = shipment.updated_at ? new Date(shipment.updated_at).toLocaleString() : 'Not updated';
+    return `<tr>
+      <td>#${Number(order.id)}</td>
+      <td>${esc(order.customer_name)}<br><small>${esc(order.customer_email || order.customer_username || '')}</small></td>
+      <td>${esc(order.status)}</td>
+      <td>${shipment.tracking_number ? `<code>${esc(shipment.tracking_number)}</code>` : '<span class="muted">Not set</span>'}</td>
+      <td><span class="pill">${esc(status.replace('_', ' '))}</span></td>
+      <td>${esc(shipment.current_location || '—')}</td>
+      <td>${esc(eta)}</td>
+      <td>${esc(updated)}</td>
+      <td><button type="button" class="btn btn-gold" onclick="openTrackingEditor(${Number(order.id)})">Update tracking</button></td>
+    </tr>`;
+  }).join('');
+}
+
+function openTrackingEditor(orderId) {
+  const order = [...(window._adminOrders || []), ...(window._adminShipments || [])]
+    .find(item => Number(item.id) === Number(orderId));
+  if (!order) { showToast('Order details are unavailable. Refresh the Orders page and try again.'); return; }
+  const shipment = order.shipment || {};
+  document.getElementById('tracking-order-id').value = orderId;
+  document.getElementById('tracking-modal-title').textContent = `Shipment for Order #${orderId}`;
+  document.getElementById('tracking-number').value = shipment.tracking_number || '';
+  document.getElementById('tracking-status').value = shipment.status || 'pending';
+  document.getElementById('tracking-location').value = shipment.current_location || '';
+  document.getElementById('tracking-arrival').value = shipment.estimated_arrival || '';
+  document.getElementById('admin-tracking-modal').style.display = 'flex';
+}
+
+function closeTrackingModal(event) {
+  if (!event || event.target === event.currentTarget) {
+    document.getElementById('admin-tracking-modal').style.display = 'none';
+  }
+}
+
+async function saveAdminTracking(event) {
+  event.preventDefault();
+  const orderId = document.getElementById('tracking-order-id').value;
+  const payload = {
+    tracking_number: document.getElementById('tracking-number').value.trim(),
+    status: document.getElementById('tracking-status').value,
+    current_location: document.getElementById('tracking-location').value.trim(),
+    estimated_arrival: document.getElementById('tracking-arrival').value || null,
+  };
+  const button = event.submitter;
+  if (button) { button.disabled = true; button.textContent = 'Saving…'; }
+  try {
+    const res = await adminFetch(`orders/${orderId}/tracking/`, { method: 'PATCH', body: JSON.stringify(payload) });
+    if (!res.ok) {
+      let message = 'Shipment update failed.';
+      try {
+        const error = await res.json();
+        message = Object.values(error).flat().join(' ') || message;
+      } catch {}
+      showToast(message);
+      return;
+    }
+    closeTrackingModal();
+    showToast('Shipment tracking updated.');
+    await loadOrders();
+    await loadShipments();
+  } finally {
+    if (button) { button.disabled = false; button.textContent = 'Save Shipment'; }
+  }
 }
 
 async function updateOrderStatus(id, status) {
@@ -459,29 +577,104 @@ let _allCustomers = [];
 async function loadCustomers() {
   const res = await adminFetch('customers/');
   if (!res.ok) {
-    document.getElementById('customers-table').innerHTML = '<tr><td colspan="7" class="muted">Failed to load customers.</td></tr>';
+    document.getElementById('customers-table').innerHTML = '<tr><td colspan="8" class="muted">Failed to load customers.</td></tr>';
     return;
   }
   _allCustomers = await res.json();
   renderCustomers(_allCustomers);
 }
 
+async function loadArchiveMedia() {
+  const container = document.getElementById('archive-items');
+  if (!container) return;
+  const res = await adminFetch('archives/');
+  if (!res.ok) {
+    container.innerHTML = '<p class="muted">Could not load archive items. Please check your admin access.</p>';
+    return;
+  }
+  const items = await res.json();
+  if (!items.length) {
+    container.innerHTML = '<p class="muted">No archive items yet. Upload a picture or video above.</p>';
+    return;
+  }
+  container.innerHTML = items.map(item => `
+    <article class="archive-admin-card">
+      <div class="archive-admin-preview">
+        ${item.media_type === 'video'
+          ? `<video src="${esc(item.video_url)}" controls preload="metadata"></video>`
+          : `<img src="${esc(item.image_url)}" alt="${esc(item.title)}" loading="lazy" />`}
+      </div>
+      <div class="archive-admin-copy">
+        <h2>${esc(item.title)}</h2>
+        ${item.caption ? `<p>${esc(item.caption)}</p>` : ''}
+        <label><input type="checkbox" data-archive-action="featured" data-archive-id="${Number(item.id)}" ${item.is_featured ? 'checked' : ''} /> Feature on homepage</label>
+        <label><input type="checkbox" data-archive-action="active" data-archive-id="${Number(item.id)}" ${item.is_active ? 'checked' : ''} /> Visible in Archives</label>
+        <button class="btn btn-dark" type="button" data-archive-action="delete" data-archive-id="${Number(item.id)}">Delete</button>
+      </div>
+    </article>`).join('');
+  container.onchange = async event => {
+    const input = event.target.closest('input[data-archive-action]');
+    if (!input || !container.contains(input)) return;
+    const field = input.dataset.archiveAction === 'featured' ? 'is_featured' : 'is_active';
+    const response = await adminFetch(`archives/${Number(input.dataset.archiveId)}/`, {
+      method: 'PATCH', body: JSON.stringify({ [field]: input.checked }),
+    });
+    if (!response.ok) { input.checked = !input.checked; showToast('Could not update archive item.'); }
+  };
+  container.onclick = async event => {
+    const button = event.target.closest('button[data-archive-action="delete"]');
+    if (!button || !container.contains(button)) return;
+    if (!confirm('Delete this archive item?')) return;
+    const response = await adminFetch(`archives/${Number(button.dataset.archiveId)}/`, { method: 'DELETE' });
+    if (response.ok) { showToast('Archive item deleted.'); loadArchiveMedia(); }
+    else showToast('Could not delete archive item.');
+  };
+}
+
+async function saveArchiveMedia(event) {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const file = document.getElementById('archive-media').files[0];
+  if (!file) { showToast('Choose a picture or video first.'); return; }
+  const payload = new FormData();
+  payload.append('title', document.getElementById('archive-title').value.trim());
+  payload.append('caption', document.getElementById('archive-caption').value.trim());
+  payload.append('is_featured', String(document.getElementById('archive-featured').checked));
+  payload.append('is_active', String(document.getElementById('archive-active').checked));
+  payload.append(file.type.startsWith('video/') ? 'video' : 'image', file);
+  const res = await adminFetch('archives/', { method: 'POST', body: payload });
+  if (res.ok) {
+    form.reset();
+    document.getElementById('archive-active').checked = true;
+    showToast('Archive item posted.');
+    loadArchiveMedia();
+  } else {
+    const data = await res.json();
+    showToast(data.detail || data.image?.[0] || data.video?.[0] || data.non_field_errors?.[0] || 'Could not post archive item.');
+  }
+}
+
 function filterCustomers() {
   const q = (document.getElementById('customer-search')?.value || '').toLowerCase();
   renderCustomers(q ? _allCustomers.filter(c =>
-    c.username.toLowerCase().includes(q) || (c.email || '').toLowerCase().includes(q)
+    c.username.toLowerCase().includes(q) || (c.email || '').toLowerCase().includes(q) || customerIdLabel(c.customer_id).toLowerCase().includes(q)
   ) : _allCustomers);
+}
+
+function customerIdLabel(id) {
+  return `CUS-${String(id).padStart(6, '0')}`;
 }
 
 function renderCustomers(customers) {
   const tbody = document.getElementById('customers-table');
   if (!tbody) return;
   if (!customers.length) {
-    tbody.innerHTML = '<tr><td colspan="7" class="muted">No customers found.</td></tr>';
+    tbody.innerHTML = '<tr><td colspan="8" class="muted">No customers found.</td></tr>';
     return;
   }
   tbody.innerHTML = customers.map(c => `
     <tr>
+      <td>${esc(customerIdLabel(c.customer_id))}</td>
       <td>${esc(c.username)}${c.admin_role ? `<br><small style="color:var(--gold)">${esc(c.admin_role)}</small>` : ''}</td>
       <td style="color:var(--muted);font-size:0.85rem">${esc(c.email || '—')}</td>
       <td>${esc(c.order_count || 0)}</td>
@@ -489,12 +682,26 @@ function renderCustomers(customers) {
       <td><span class="pill ${c.is_active ? '' : 'pill-red'}">${c.is_active ? 'Active' : 'Inactive'}</span></td>
       <td style="color:var(--muted);font-size:0.8rem">${esc(formatAdminDate(c.date_joined))}</td>
       <td class="table-actions">
-        <button class="btn btn-dark" onclick="openCustomerOrders(${Number(c.id)}, ${JSON.stringify(esc(c.username))})">Orders</button>
-        <button class="btn btn-dark" onclick="setCustomerActive(${Number(c.id)}, ${!c.is_active})">${c.is_active ? 'Deactivate' : 'Activate'}</button>
-        <button class="btn btn-dark" onclick="deleteCustomer(${Number(c.id)}, ${JSON.stringify(esc(c.username))})">Delete</button>
+        <button class="btn btn-dark" type="button" data-customer-action="orders" data-customer-id="${Number(c.id)}" data-customer-name="${esc(c.username)}">Orders</button>
+        <button class="btn btn-dark" type="button" data-customer-action="status" data-customer-id="${Number(c.id)}" data-customer-active="${!c.is_active}">${c.is_active ? 'Deactivate' : 'Activate'}</button>
+        <button class="btn btn-dark" type="button" data-customer-action="delete" data-customer-id="${Number(c.id)}" data-customer-name="${esc(c.username)}">Delete User</button>
       </td>
     </tr>
   `).join('');
+
+  tbody.onclick = (event) => {
+    const button = event.target.closest('[data-customer-action]');
+    if (!button || !tbody.contains(button)) return;
+    const id = Number(button.dataset.customerId);
+    if (!Number.isInteger(id) || id < 1) return;
+    if (button.dataset.customerAction === 'orders') {
+      openCustomerOrders(id, button.dataset.customerName || 'Customer');
+    } else if (button.dataset.customerAction === 'status') {
+      setCustomerActive(id, button.dataset.customerActive === 'true');
+    } else if (button.dataset.customerAction === 'delete') {
+      deleteCustomer(id, button.dataset.customerName || 'Customer', button);
+    }
+  };
 }
 
 function formatAdminDate(value) {
@@ -502,58 +709,23 @@ function formatAdminDate(value) {
   return Number.isNaN(date.getTime()) ? '—' : date.toLocaleDateString(undefined, { dateStyle: 'medium' });
 }
 
-async function loadPendingVendors() {
-  const body = document.getElementById('pending-vendors-table');
-  if (!body) return;
-  body.innerHTML = '<tr><td colspan="8" class="muted">Loading vendor history…</td></tr>';
-  const res = await adminFetch('vendors/');
-  if (!res.ok) {
-    body.innerHTML = '<tr><td colspan="8" class="muted">Unable to load vendor history.</td></tr>';
-    return;
-  }
-  const vendors = await res.json();
-  body.innerHTML = vendors.length
-    ? vendors.map(vendor => {
-        const isPending = vendor.status === 'pending';
-        const actions = isPending
-          ? `<button class="btn btn-gold" type="button" onclick="verifyVendor(${Number(vendor.id)}, 'approve')">Approve</button>
-             <button class="btn btn-dark" type="button" onclick="verifyVendor(${Number(vendor.id)}, 'reject')">Reject</button>`
-          : '<span class="muted">Decision recorded</span>';
-        return `<tr>
-        <td>${esc(vendor.store_name)}</td>
-        <td>${esc(vendor.username)}</td>
-        <td>${esc(vendor.email || '—')}</td>
-        <td>${esc(vendor.phone || '—')}</td>
-        <td><span class="pill">${esc(vendor.status)}</span></td>
-        <td>${esc(formatAdminDate(vendor.created_at))}</td>
-        <td>${esc(formatAdminDate(vendor.updated_at))}</td>
-        <td class="table-actions">${actions}</td>
-      </tr>`;
-      }).join('')
-    : '<tr><td colspan="8" class="muted">No vendor applications yet.</td></tr>';
-}
-
-async function verifyVendor(vendorId, action) {
-  const verb = action === 'approve' ? 'approve' : 'reject';
-  if (!window.confirm(`Are you sure you want to ${verb} this vendor?`)) return;
-  const res = await adminFetch(`vendors/${vendorId}/verification/`, {
-    method: 'PATCH',
-    body: JSON.stringify({ action: verb }),
-  });
-  const data = await res.json();
-  showToast(res.ok ? data.message : 'Vendor action failed. Please refresh and try again.');
-  if (res.ok) loadPendingVendors();
-}
-
-async function deleteCustomer(id, username) {
+async function deleteCustomer(id, username, button = null) {
   if (!confirm(`Delete user ${username}? This cannot be undone.`)) return;
-  const res = await adminFetch(`customers/${id}/`, { method: 'DELETE' });
-  if (res.ok) {
-    showToast('User deleted.');
-    loadCustomers();
-  } else {
-    const data = await res.json().catch(() => ({}));
-    showToast(data.detail || 'User could not be deleted.');
+  if (button) { button.disabled = true; button.textContent = 'Deleting…'; }
+  try {
+    const res = await adminFetch(`customers/${id}/`, { method: 'DELETE' });
+    if (res.ok) {
+      showToast(`User ${username} deleted.`);
+      await loadCustomers();
+    } else {
+      const data = await res.json();
+      showToast(data.detail || `Could not delete ${username} (HTTP ${res.status}).`);
+      if (button) { button.disabled = false; button.textContent = 'Delete User'; }
+    }
+  } catch (error) {
+    console.error('Customer deletion failed:', error);
+    showToast('Could not reach the server. User was not deleted.');
+    if (button) { button.disabled = false; button.textContent = 'Delete User'; }
   }
 }
 
@@ -652,13 +824,13 @@ async function loadTransactions() {
     ? rows.map(t => {
         const isPending = t.status === 'pending';
         const actions = isPending
-          ? `<button class="btn btn-gold" onclick="transactionAction(${Number(t.order_id)}, 'confirm')">Confirm</button>
-             <button class="btn btn-dark" onclick="transactionAction(${Number(t.order_id)}, 'reject')">Reject</button>`
+          ? `<button class="btn btn-gold" onclick="transactionAction(${Number(t.order_id)}, 'confirm')">Confirm Payment</button>
+             <button class="btn btn-dark" onclick="transactionAction(${Number(t.order_id)}, 'reject')">Reject Payment</button>`
           : `<span class="muted">${esc(t.status)}</span>`;
         return `<tr>
           <td>#${Number(t.order_id)}</td>
           <td>${esc(t.customer_name)}<br><small>${esc(t.customer_email)}</small></td>
-          <td><code>${esc(t.transaction_id)}</code></td>
+          <td><code>${esc(t.payment_reference)}</code></td>
           <td>${money(t.amount)}</td>
           <td>${esc(t.status)}</td>
           <td>${esc(t.date)}</td>
@@ -724,10 +896,10 @@ async function loadAll() {
     allowed.includes('dashboard')    && loadDashboard(),
     allowed.includes('products')     && loadCategories(),
     allowed.includes('products')     && loadProducts(),
+    allowed.includes('archives')     && loadArchiveMedia(),
     allowed.includes('orders')       && loadOrders(),
+    allowed.includes('shipments')    && loadShipments(),
     allowed.includes('customers')    && loadCustomers(),
-    allowed.includes('vendor-mgmt')  && loadVendorManagement(),
-    allowed.includes('vendors')      && loadPendingVendors(),
     allowed.includes('refunds')      && loadAdminRefunds(),
     allowed.includes('inventory')    && loadInventory(),
     allowed.includes('reports')      && loadReports(),
@@ -737,146 +909,29 @@ async function loadAll() {
   _startAutoRefresh();
 }
 
+function adminLogout() {
+  removeToken();
+  document.cookie = 'access_token=; path=/; max-age=0; SameSite=Lax';
+  window.location.href = '/login/';
+}
+
 document.addEventListener('DOMContentLoaded', () => {
   document.querySelectorAll('.admin-tab').forEach(btn => btn.addEventListener('click', () => showView(btn.dataset.tab)));
+  document.getElementById('dashboard-apply-btn')?.addEventListener('click', loadDashboard);
+  document.getElementById('dashboard-reset-btn')?.addEventListener('click', resetDashboardFilters);
+  document.getElementById('dashboard-refresh-btn')?.addEventListener('click', loadDashboard);
+  document.getElementById('trend-range')?.addEventListener('change', loadDashboard);
+  document.getElementById('top-metric')?.addEventListener('change', loadDashboard);
   document.getElementById('product-form').addEventListener('submit', saveProduct);
+  document.getElementById('archive-form').addEventListener('submit', saveArchiveMedia);
   document.getElementById('category-form').addEventListener('submit', addCategory);
   document.getElementById('import-form').addEventListener('submit', importInventory);
+  document.getElementById('admin-tracking-form').addEventListener('submit', saveAdminTracking);
   document.getElementById('customer-orders-modal').addEventListener('click', e => {
     if (e.target === e.currentTarget) closeCustomerOrders();
   });
-  document.getElementById('vendor-detail-modal').addEventListener('click', e => {
-    if (e.target === e.currentTarget) closeVendorDetail();
-  });
   loadAll();
 });
-
-// ── Vendor Management ────────────────────────────────────────────────────────────────
-
-async function loadVendorManagement() {
-  const statusFilter = document.getElementById('vendor-mgmt-filter')?.value || '';
-  const qs = statusFilter ? `?status=${statusFilter}` : '';
-
-  const [listRes, analyticsRes] = await Promise.all([
-    adminFetch(`vendor-management/${qs}`),
-    adminFetch('vendor-analytics/'),
-  ]);
-
-  if (analyticsRes.ok) {
-    const a = await analyticsRes.json();
-    const metricsEl = document.getElementById('vendor-mgmt-metrics');
-    if (metricsEl) {
-      metricsEl.innerHTML = [
-        metric('Total Vendors',    a.totals.total),
-        metric('Approved',         a.totals.approved),
-        metric('Pending',          a.totals.pending),
-        metric('Rejected/Suspended', a.totals.rejected),
-      ].join('');
-    }
-    _mkChart('vendor-mgmt-chart', {
-      type: 'bar',
-      data: {
-        labels: a.top_vendors.map(v => v.store_name),
-        datasets: [{ label: 'Revenue (RWF)', data: a.top_vendors.map(v => v.revenue),
-          backgroundColor: 'rgba(201,168,76,0.7)', borderColor: '#c9a84c', borderWidth: 1 }],
-      },
-      options: _chartDefaults,
-    });
-  }
-
-  if (!listRes.ok) {
-    document.getElementById('vendor-mgmt-table').innerHTML = '<tr><td colspan="8" class="muted">Failed to load vendors.</td></tr>';
-    return;
-  }
-  const vendors = await listRes.json();
-  const tbody = document.getElementById('vendor-mgmt-table');
-  tbody.innerHTML = vendors.length ? vendors.map(v => {
-    const isPending = v.status === 'pending';
-    const isApproved = v.status === 'approved';
-    return `<tr>
-      <td><strong>${esc(v.store_name)}</strong></td>
-      <td>${esc(v.username)}</td>
-      <td style="color:var(--muted);font-size:0.85rem">${esc(v.email || '—')}</td>
-      <td><span class="pill ${v.status === 'approved' ? 'pill-green' : v.status === 'pending' ? 'pill-gold' : 'pill-red'}">${esc(v.status)}</span></td>
-      <td>${esc(v.product_count)}</td>
-      <td style="color:var(--gold);font-weight:600">${money(v.total_revenue)}</td>
-      <td style="color:var(--muted);font-size:0.8rem">${esc(formatAdminDate(v.created_at))}</td>
-      <td class="table-actions">
-        <button class="btn btn-dark" onclick="openVendorDetail(${Number(v.id)})">Detail</button>
-        ${isPending ? `<button class="btn btn-gold" onclick="vendorMgmtAction(${Number(v.id)}, 'approve')">Approve</button>` : ''}
-        ${isPending ? `<button class="btn btn-dark" onclick="vendorMgmtAction(${Number(v.id)}, 'reject')">Reject</button>` : ''}
-        ${isApproved ? `<button class="btn btn-dark" onclick="vendorMgmtAction(${Number(v.id)}, 'suspend')">Suspend</button>` : ''}
-        <button class="btn btn-dark" onclick="deleteVendor(${Number(v.id)}, ${JSON.stringify(esc(v.store_name))})">Delete</button>
-      </td>
-    </tr>`;
-  }).join('') : '<tr><td colspan="8" class="muted">No vendors found.</td></tr>';
-}
-
-async function vendorMgmtAction(vendorId, action) {
-  if (!confirm(`${action.charAt(0).toUpperCase() + action.slice(1)} this vendor?`)) return;
-  const res = await adminFetch(`vendor-management/${vendorId}/action/`, {
-    method: 'PATCH',
-    body: JSON.stringify({ action }),
-  });
-  const data = await res.json();
-  showToast(res.ok ? data.message : 'Action failed.');
-  if (res.ok) loadVendorManagement();
-}
-
-async function deleteVendor(vendorId, storeName) {
-  if (!confirm(`Permanently delete vendor "${storeName}"? This cannot be undone.`)) return;
-  const res = await adminFetch(`vendor-management/${vendorId}/action/`, { method: 'DELETE' });
-  showToast(res.ok ? 'Vendor deleted.' : 'Delete failed.');
-  if (res.ok) loadVendorManagement();
-}
-
-async function openVendorDetail(vendorId) {
-  document.getElementById('vendor-detail-title').textContent = 'Loading…';
-  document.getElementById('vendor-detail-body').innerHTML = '<p class="muted">Loading…</p>';
-  document.getElementById('vendor-detail-modal').style.display = 'flex';
-  const res = await adminFetch(`vendor-management/${vendorId}/`);
-  if (!res.ok) {
-    document.getElementById('vendor-detail-body').innerHTML = '<p class="muted">Failed to load.</p>';
-    return;
-  }
-  const d = await res.json();
-  const v = d.vendor;
-  document.getElementById('vendor-detail-title').textContent = v.store_name;
-  document.getElementById('vendor-detail-body').innerHTML = `
-    <div class="admin-grid two" style="margin-bottom:1rem">
-      <div>
-        <div class="metric"><span>Owner</span><strong>${esc(v.username)}</strong></div>
-        <div class="metric"><span>Email</span><strong>${esc(v.email || '—')}</strong></div>
-        <div class="metric"><span>Phone</span><strong>${esc(v.phone || '—')}</strong></div>
-        <div class="metric"><span>Status</span><strong>${esc(v.status)}</strong></div>
-      </div>
-      <div>
-        <div class="metric"><span>Products</span><strong>${esc(v.product_count)}</strong></div>
-        <div class="metric"><span>Total Revenue</span><strong style="color:var(--gold)">${money(v.total_revenue)}</strong></div>
-        <div class="metric"><span>Registered</span><strong>${esc(formatAdminDate(v.created_at))}</strong></div>
-      </div>
-    </div>
-    <h3 style="margin-bottom:0.5rem">Top Products</h3>
-    <table class="admin-table" style="margin-bottom:1rem">
-      <thead><tr><th>Product</th><th>Units Sold</th><th>Revenue</th></tr></thead>
-      <tbody>${d.top_products.length
-        ? d.top_products.map(p => `<tr><td>${esc(p.name)}</td><td>${esc(p.quantity)}</td><td>${money(p.revenue)}</td></tr>`).join('')
-        : '<tr><td colspan="3" class="muted">No sales yet.</td></tr>'}
-      </tbody>
-    </table>
-    <h3 style="margin-bottom:0.5rem">Payout History</h3>
-    <table class="admin-table">
-      <thead><tr><th>Amount</th><th>Method</th><th>Status</th><th>Requested</th></tr></thead>
-      <tbody>${d.payouts.length
-        ? d.payouts.map(p => `<tr><td>${money(p.amount)}</td><td>${esc(p.method)}</td><td>${esc(p.status)}</td><td>${esc(formatAdminDate(p.requested_at))}</td></tr>`).join('')
-        : '<tr><td colspan="4" class="muted">No payouts yet.</td></tr>'}
-      </tbody>
-    </table>`;
-}
-
-function closeVendorDetail() {
-  document.getElementById('vendor-detail-modal').style.display = 'none';
-}
 
 // ── Admin Refunds ───────────────────────────────────────────────────────────────────────
 
@@ -884,47 +939,53 @@ async function loadAdminRefunds() {
   const statusFilter = document.getElementById('admin-refund-filter')?.value || '';
   const qs = statusFilter ? `?status=${statusFilter}` : '';
 
-  const [listRes, reportRes] = await Promise.all([
-    adminFetch(`refunds/${qs}`),
-    adminFetch('refunds/reports/'),
-  ]);
+  const table = document.getElementById('admin-refunds-table');
+  const metricsEl = document.getElementById('refund-metrics');
+  if (!table) return;
+
+  let listRes;
+  let reportRes;
+  try {
+    [listRes, reportRes] = await Promise.all([
+      adminFetch(`refunds/${qs}`),
+      adminFetch('refunds/reports/'),
+    ]);
+  } catch {
+    table.innerHTML = '<tr><td colspan="7" class="muted">Failed to load refunds.</td></tr>';
+    return;
+  }
 
   if (reportRes.ok) {
     const r = await reportRes.json();
-    const metricsEl = document.getElementById('refund-metrics');
+    const byStatus = r.by_status && typeof r.by_status === 'object' ? r.by_status : {};
     if (metricsEl) {
       metricsEl.innerHTML = [
         metric('Total Refunds',  r.total_refunds),
         metric('Refund Rate',    r.refund_rate + '%'),
-        metric('Pending',        r.by_status.pending || 0),
-        metric('Approved',       r.by_status.approved || 0),
-        metric('Processed',      r.by_status.processed || 0),
+        metric('Pending',        byStatus.pending || 0),
+        metric('Approved',       byStatus.approved || 0),
+        metric('Processed',      byStatus.processed || 0),
       ].join('');
     }
-    _mkChart('refund-vendor-chart', {
-      type: 'bar',
-      data: {
-        labels: r.per_vendor.map(v => v.vendor__store_name),
-        datasets: [{ label: 'Refunds', data: r.per_vendor.map(v => v.count),
-          backgroundColor: 'rgba(244,67,54,0.6)', borderColor: '#f44336', borderWidth: 1 }],
-      },
-      options: _chartDefaults,
-    });
   }
 
   if (!listRes.ok) {
-    document.getElementById('admin-refunds-table').innerHTML = '<tr><td colspan="8" class="muted">Failed to load refunds.</td></tr>';
+    table.innerHTML = '<tr><td colspan="7" class="muted">Failed to load refunds.</td></tr>';
     return;
   }
-  const refunds = await listRes.json();
+  const payload = await listRes.json();
+  const refunds = Array.isArray(payload) ? payload : (Array.isArray(payload.results) ? payload.results : null);
+  if (!refunds) {
+    table.innerHTML = '<tr><td colspan="7" class="muted">Failed to load refunds.</td></tr>';
+    return;
+  }
   const REFUND_STATUSES = ['pending', 'approved', 'rejected', 'processed'];
-  document.getElementById('admin-refunds-table').innerHTML = refunds.length
+  table.innerHTML = refunds.length
     ? refunds.map(r => `
         <tr>
           <td>#${Number(r.id)}</td>
           <td>#${Number(r.order_id)}</td>
           <td>${esc(r.customer)}</td>
-          <td>${esc(r.vendor || '—')}</td>
           <td style="max-width:180px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis" title="${esc(r.reason)}">${esc(r.reason)}</td>
           <td>
             <select class="status-select" onchange="updateRefundStatus(${Number(r.id)}, this.value)">
@@ -936,7 +997,7 @@ async function loadAdminRefunds() {
             <button class="btn btn-dark" onclick="promptRefundNote(${Number(r.id)})">Note</button>
           </td>
         </tr>`).join('')
-    : '<tr><td colspan="8" class="muted">No refund requests yet.</td></tr>';
+    : '<tr><td colspan="7" class="muted">No refund requests yet.</td></tr>';
 }
 
 async function updateRefundStatus(refundId, newStatus) {

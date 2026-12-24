@@ -48,26 +48,8 @@ document.getElementById('login-form').addEventListener('submit', async e => {
       setTimeout(() => { window.location.href = next; }, 800);
       return;
     }
-    // Check vendor status first, then platform admin. Pending vendors must not
-    // be treated as customers simply because they cannot access the dashboard yet.
-    const vendorStatusRes = await fetch('/api/vendor/status/', {
-      headers: { Authorization: `Bearer ${data.access}` }
-    });
 
-    if (vendorStatusRes.ok) {
-      const vendorStatus = await vendorStatusRes.json();
-      if (vendorStatus.is_vendor) {
-        const accountStatus = vendorStatus.status || 'pending';
-        setTimeout(() => {
-          window.location.href = accountStatus === 'approved'
-            ? '/vendor-dashboard/'
-            : `/vendor-dashboard/?status=${encodeURIComponent(accountStatus)}`;
-        }, 800);
-        return;
-      }
-    }
-
-    // Check if this user is a platform admin and redirect accordingly
+    // Check if this user is a platform admin
     const meRes = await fetch('/api/admin/me/', {
       headers: { Authorization: `Bearer ${data.access}` }
     });
@@ -76,17 +58,6 @@ document.getElementById('login-form').addEventListener('submit', async e => {
       return;
     }
 
-    // Fallback: check is_staff / is_superuser via user-info endpoint
-    const userRes = await fetch('/api/auth/me/', {
-      headers: { Authorization: `Bearer ${data.access}` }
-    });
-    if (userRes.ok) {
-      const userInfo = await userRes.json();
-      if (userInfo.is_staff || userInfo.is_superuser) {
-        setTimeout(() => { window.location.href = '/admin/dashboard/'; }, 800);
-        return;
-      }
-    }
     setTimeout(() => { window.location.href = '/customer-dashboard/'; }, 800);
 
   } else {

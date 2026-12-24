@@ -87,8 +87,8 @@
         datasets: [{
           label: page.dataset.trendLabel || 'Revenue',
           data: values,
-          borderColor: '#c9a84c',
-          backgroundColor: 'rgba(201, 168, 76, .16)',
+          borderColor: '#c8cdd3',
+          backgroundColor: 'rgba(200, 205, 211, .16)',
           borderWidth: 2,
           pointRadius: 3,
           pointHoverRadius: 5,
@@ -129,8 +129,8 @@
         datasets: [{
           label: page.dataset.topLabel || 'Revenue',
           data: items.map(item => Number(item[valueKey] || 0)),
-          backgroundColor: 'rgba(201, 168, 76, .68)',
-          borderColor: '#c9a84c',
+          backgroundColor: 'rgba(200, 205, 211, .68)',
+          borderColor: '#c8cdd3',
           borderWidth: 1,
           borderRadius: 5,
         }],

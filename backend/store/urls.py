@@ -2,25 +2,21 @@ from django.urls import path
 
 from . import views
 from . import admin_api
-from . import vendor_api
 from . import customer_api
 from .views import AuthMeView
 from .recommendations import ProductRecommendationsView
 from .auth_views import RequestForgotPasswordOtpView, RequestSignupOtpView, VerifyForgotPasswordOtpView
-from .flutterwave_views import flutterwave_initialize, flutterwave_webhook
 from .analytics_dashboard_view import analytics_dashboard
 from .analytics_views import product_view_track, analytics_dashboard_kpis
 from .analytics_api_views import (
     MonthlySalesView, ProductPerformanceView, SalesTrendView, TopProductsView,
-    TotalRevenueView, RevenuePerUserView, RevenuePerVendorView,
+    TotalRevenueView, RevenuePerUserView,
 )
 from .refund_api import (
-    RefundRequestView, RefundVendorActionView, RefundAdminActionView,
+    RefundAdminActionView,
     RefundListView, RefundReportsView,
 )
 from .admin_api import (
-    AdminVendorManagementListView, AdminVendorManagementDetailView,
-    AdminVendorActionView, AdminVendorAnalyticsView,
     AdminRefundListView, AdminRefundActionView, AdminRefundReportsView,
 )
 
@@ -54,13 +50,8 @@ urlpatterns = [
     path('analytics/product-performance/', ProductPerformanceView.as_view(), name='api-analytics-product-performance'),
     path('analytics/total-revenue/', TotalRevenueView.as_view(), name='api-analytics-total-revenue'),
     path('analytics/revenue-per-user/', RevenuePerUserView.as_view(), name='api-analytics-revenue-per-user'),
-    path('analytics/revenue-per-vendor/', RevenuePerVendorView.as_view(), name='api-analytics-revenue-per-vendor'),
     path('admin/analytics-dashboard/', analytics_dashboard, name='admin-analytics-dashboard'),
 
-
-    # ── Flutterwave ───────────────────────────────────────────────────────────
-    path('flutterwave/initialize/', flutterwave_initialize, name='api-flutterwave-initialize'),
-    path('flutterwave/webhook/', flutterwave_webhook, name='api-flutterwave-webhook'),
 
     # ── Platform admin API ────────────────────────────────────────────────────
     path('admin/me/', admin_api.AdminMeView.as_view(), name='api-admin-me'),
@@ -68,17 +59,19 @@ urlpatterns = [
     path('admin/dashboard/', admin_api.AdminDashboardView.as_view(), name='api-admin-dashboard'),
     path('admin/products/', admin_api.AdminProductListCreateView.as_view(), name='api-admin-products'),
     path('admin/products/<int:product_id>/', admin_api.AdminProductDetailView.as_view(), name='api-admin-product-detail'),
+    path('admin/archives/', admin_api.AdminArchiveMediaView.as_view(), name='api-admin-archives'),
+    path('admin/archives/<int:item_id>/', admin_api.AdminArchiveMediaDetailView.as_view(), name='api-admin-archive-detail'),
     path('admin/categories/', admin_api.AdminCategoryListCreateView.as_view(), name='api-admin-categories'),
+    path('admin/categories/<int:category_id>/', admin_api.AdminCategoryDetailView.as_view(), name='api-admin-category-detail'),
     path('admin/orders/', admin_api.AdminOrderListView.as_view(), name='api-admin-orders'),
+    path('admin/shipments/', admin_api.AdminShipmentListView.as_view(), name='api-admin-shipments'),
     path('admin/orders/<int:order_id>/status/', admin_api.AdminOrderStatusView.as_view(), name='api-admin-order-status'),
+    path('admin/orders/<int:order_id>/tracking/', admin_api.AdminOrderTrackingView.as_view(), name='api-admin-order-tracking'),
     path('admin/orders/<int:order_id>/invoice/', admin_api.AdminInvoiceView.as_view(), name='api-admin-order-invoice'),
     path('admin/customers/', admin_api.AdminCustomerListView.as_view(), name='api-admin-customers'),
     path('admin/customers/<int:user_id>/status/', admin_api.AdminCustomerStatusView.as_view(), name='api-admin-customer-status'),
     path('admin/customers/<int:user_id>/orders/', admin_api.AdminCustomerOrdersView.as_view(), name='api-admin-customer-orders'),
     path('admin/customers/<int:user_id>/', admin_api.AdminCustomerDeleteView.as_view(), name='api-admin-customer-delete'),
-    path('admin/vendors/', admin_api.AdminVendorHistoryListView.as_view(), name='api-admin-vendors'),
-    path('admin/vendors/pending/', admin_api.AdminPendingVendorListView.as_view(), name='api-admin-pending-vendors'),
-    path('admin/vendors/<int:vendor_id>/verification/', admin_api.AdminVendorVerificationActionView.as_view(), name='api-admin-vendor-verification'),
     path('admin/inventory/', admin_api.AdminInventoryView.as_view(), name='api-admin-inventory'),
     path('admin/inventory/export/', admin_api.AdminInventoryExportView.as_view(), name='api-admin-inventory-export'),
     path('admin/inventory/import/', admin_api.AdminInventoryImportView.as_view(), name='api-admin-inventory-import'),
@@ -99,43 +92,17 @@ urlpatterns = [
     path('customer/profile/',             customer_api.CustomerProfileView.as_view(),           name='api-customer-profile'),
     path('customer/profile/avatar/',      customer_api.CustomerAvatarView.as_view(),            name='api-customer-avatar'),
     path('customer/profile/password/',    customer_api.CustomerChangePasswordView.as_view(),    name='api-customer-change-password'),
+    path('customer/profile/deactivate/',  customer_api.CustomerDeactivateAccountView.as_view(), name='api-customer-deactivate-account'),
     path('customer/profile/delete/',      customer_api.CustomerDeleteAccountView.as_view(),     name='api-customer-delete-account'),
     path('customer/addresses/',           customer_api.CustomerAddressListCreateView.as_view(), name='api-customer-addresses'),
     path('customer/addresses/<int:address_id>/', customer_api.CustomerAddressDetailView.as_view(), name='api-customer-address-detail'),
     path('customer/reviews/',             customer_api.CustomerReviewListCreateView.as_view(),  name='api-customer-reviews'),
     path('customer/reviews/<int:review_id>/', customer_api.CustomerReviewDetailView.as_view(), name='api-customer-review-detail'),
 
-    # ── Vendor dashboard API ──────────────────────────────────────────────────
-    path('vendor/status/', vendor_api.VendorAccountStatusView.as_view(), name='api-vendor-status'),
-    path('vendor/dashboard/', vendor_api.VendorDashboardView.as_view(), name='api-vendor-dashboard'),
-    path('vendor/profile/',             vendor_api.VendorProfileView.as_view(),           name='api-vendor-profile'),
-    path('vendor/profile/avatar/',      vendor_api.VendorAvatarView.as_view(),            name='api-vendor-avatar'),
-    path('vendor/products/', vendor_api.VendorProductListCreateView.as_view(), name='api-vendor-products'),
-    path('vendor/products/import/', vendor_api.VendorProductBulkImportView.as_view(), name='api-vendor-products-import'),
-    path('vendor/products/<int:product_id>/', vendor_api.VendorProductDetailView.as_view(), name='api-vendor-product-detail'),
-    path('vendor/orders/', vendor_api.VendorOrderListView.as_view(), name='api-vendor-orders'),
-    path('vendor/orders/<int:vendor_order_id>/status/', vendor_api.VendorOrderStatusView.as_view(), name='api-vendor-order-status'),
-    path('vendor/orders/<int:vendor_order_id>/payment-action/', vendor_api.VendorPaymentConfirmView.as_view(), name='api-vendor-order-payment-action'),
-    path('vendor/orders/<int:vendor_order_id>/invoice/', vendor_api.VendorInvoiceView.as_view(), name='api-vendor-order-invoice'),
-    path('vendor/payouts/', vendor_api.VendorPayoutListCreateView.as_view(), name='api-vendor-payouts'),
-    path('vendor/notifications/', vendor_api.VendorNotificationListView.as_view(), name='api-vendor-notifications'),
-    path('vendor/notifications/mark-all-read/', vendor_api.VendorNotificationMarkAllReadView.as_view(), name='api-vendor-notifications-mark-all-read'),
-    path('vendor/notifications/clear/', vendor_api.VendorNotificationClearView.as_view(), name='api-vendor-notifications-clear'),
-    path('vendor/notifications/<int:notification_id>/read/', vendor_api.VendorNotificationMarkReadView.as_view(), name='api-vendor-notification-read'),
-    path('vendor/earnings/', vendor_api.VendorEarningsSummaryView.as_view(), name='api-vendor-earnings'),
-
     # ── Refunds ───────────────────────────────────────────────────────────────────
-    path('refunds/request/',                  RefundRequestView.as_view(),           name='api-refund-request'),
     path('refunds/list/',                     RefundListView.as_view(),              name='api-refund-list'),
-    path('refunds/vendor-action/<int:refund_id>/', RefundVendorActionView.as_view(), name='api-refund-vendor-action'),
     path('refunds/admin-action/<int:refund_id>/',  RefundAdminActionView.as_view(),  name='api-refund-admin-action'),
     path('refunds/reports/',                  RefundReportsView.as_view(),           name='api-refund-reports'),
-
-    # ── Vendor Management (admin) ────────────────────────────────────────────────────────────────
-    path('admin/vendor-management/',                    AdminVendorManagementListView.as_view(),   name='api-admin-vendor-management'),
-    path('admin/vendor-management/<int:vendor_id>/',    AdminVendorManagementDetailView.as_view(), name='api-admin-vendor-management-detail'),
-    path('admin/vendor-management/<int:vendor_id>/action/', AdminVendorActionView.as_view(),       name='api-admin-vendor-action'),
-    path('admin/vendor-analytics/',                     AdminVendorAnalyticsView.as_view(),        name='api-admin-vendor-analytics'),
 
     # ── Refund Management (admin) ────────────────────────────────────────────────────────────────
     path('admin/refunds/',                    AdminRefundListView.as_view(),   name='api-admin-refunds'),

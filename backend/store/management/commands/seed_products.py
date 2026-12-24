@@ -48,8 +48,12 @@ class Command(BaseCommand):
                     'price': price,
                     'stock': stock,
                     'is_featured': featured,
+                    'is_active': True,
                 },
             )
+            # Ensure existing products seeded before is_active existed are visible
+            if not created:
+                Product.objects.filter(slug=slug, is_active=False).update(is_active=True)
             self.stdout.write(f"  {'Created' if created else 'Exists '} product:  {name}")
 
         self.stdout.write(self.style.SUCCESS('\nSeed complete - 6 categories, 12 products.'))

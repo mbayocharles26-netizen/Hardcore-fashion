@@ -5,11 +5,11 @@
 {% block content %}
 {% if order %}
 <div class="section">
-  <h2 class="section-title">Order Confirmed</h2>
+  <h2 class="section-title">Order Placed</h2>
   <div class="checkout-grid">
     <div class="checkout-form-card">
       <h2 style="margin-bottom:1rem;">Thank you, {{ order.customer_name }}!</h2>
-      <p class="muted" style="color:var(--muted); line-height:1.8;">Your order has been placed successfully.</p>
+      <p class="muted" style="color:var(--muted); line-height:1.8;">Your Mobile Money payment reference was submitted. An admin will verify the payment and notify you when it is accepted.</p>
       <div class="summary-card" style="margin-top:1.5rem;">
         <div class="summary-row"><span><strong>Order ID</strong></span><strong>#{{ order.id }}</strong></div>
         <div class="summary-row"><span>Name</span><span>{{ order.customer_name }}</span></div>

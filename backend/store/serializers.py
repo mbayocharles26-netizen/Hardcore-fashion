@@ -1,14 +1,15 @@
 from rest_framework import serializers
 from django.contrib.auth.models import User
-from .models import Category, Product, Order, OrderItem, Vendor, VendorOrder, Cart, CartItem, Shipment
+from .models import Category, Product, Order, OrderItem, Cart, CartItem, Shipment
 
 
 class UserSerializer(serializers.ModelSerializer):
+    customer_id = serializers.IntegerField(source='id', read_only=True)
     password = serializers.CharField(write_only=True, min_length=8, max_length=128)
 
     class Meta:
         model = User
-        fields = ['id', 'username', 'email', 'password']
+        fields = ['id', 'customer_id', 'username', 'email', 'password']
 
     def create(self, validated_data):
         return User.objects.create_user(**validated_data)
@@ -20,21 +21,26 @@ class CategorySerializer(serializers.ModelSerializer):
         fields = ['id', 'name', 'slug']
 
 
-class VendorSerializer(serializers.ModelSerializer):
-    class Meta:
-        model = Vendor
-        fields = ['id', 'store_name', 'description', 'email', 'status', 'created_at']
-
-
 class ProductSerializer(serializers.ModelSerializer):
     category_name = serializers.CharField(source='category.name', read_only=True)
-    vendor = VendorSerializer(read_only=True)
+    images = serializers.SerializerMethodField()
+
+    def get_images(self, obj):
+        request = self.context.get('request')
+        image_urls = []
+        if obj.image:
+            url = obj.image.url
+            image_urls.append(request.build_absolute_uri(url) if request else url)
+        for gallery_image in obj.gallery_images.all():
+            url = gallery_image.image.url
+            image_urls.append(request.build_absolute_uri(url) if request else url)
+        return image_urls
 
     class Meta:
         model = Product
         fields = [
             'id', 'name', 'slug', 'description', 'price', 'stock', 'image',
-            'category', 'category_name', 'vendor', 'created_at'
+            'category', 'category_name', 'images', 'created_at'
         ]
         extra_kwargs = {
             'name':        {'max_length': 200},
@@ -47,31 +53,10 @@ class ProductSerializer(serializers.ModelSerializer):
 
 class OrderItemSerializer(serializers.ModelSerializer):
     product_name = serializers.CharField(source='product.name', read_only=True)
-    vendor = serializers.SerializerMethodField()
 
     class Meta:
         model = OrderItem
-        fields = ['id', 'product', 'product_name', 'vendor', 'quantity', 'price']
-
-    def get_vendor(self, obj):
-        if not getattr(obj, 'product', None) or not obj.product.vendor_id:
-            return None
-        return VendorSerializer(obj.product.vendor).data
-
-
-class VendorOrderSerializer(serializers.ModelSerializer):
-    vendor = VendorSerializer(read_only=True)
-    items = serializers.SerializerMethodField()
-
-    def get_items(self, obj):
-        qs = obj.order.items.select_related('product__category', 'product__vendor')
-        qs = [i for i in qs.all() if i.product_id and i.product.vendor_id == obj.vendor_id]
-        return OrderItemSerializer(qs, many=True).data
-
-
-    class Meta:
-        model = VendorOrder
-        fields = ['id', 'order', 'vendor', 'subtotal', 'status', 'created_at', 'items']
+        fields = ['id', 'product', 'product_name', 'quantity', 'price']
 
 
 class ShipmentTrackingSerializer(serializers.ModelSerializer):
@@ -82,12 +67,11 @@ class ShipmentTrackingSerializer(serializers.ModelSerializer):
 
 class OrderSerializer(serializers.ModelSerializer):
     items = OrderItemSerializer(many=True, read_only=True)
-    vendor_orders = VendorOrderSerializer(many=True, read_only=True)
     shipment = ShipmentTrackingSerializer(read_only=True)
 
     class Meta:
         model = Order
-        fields = ['id', 'status', 'total_price', 'items', 'vendor_orders', 'shipment', 'order_date']
+        fields = ['id', 'status', 'total_price', 'items', 'shipment', 'order_date']
 
 
 

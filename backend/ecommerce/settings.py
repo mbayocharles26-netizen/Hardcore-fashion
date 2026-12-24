@@ -6,10 +6,11 @@ BASE_DIR = Path(__file__).resolve().parent.parent.parent
 _BACKEND_DIR = Path(__file__).resolve().parent.parent
 _FRONTEND_STATIC = _BACKEND_DIR.parent / 'frontend' / 'static'
 _FRONTEND_TEMPLATES = _BACKEND_DIR.parent / 'frontend' / 'templates'
-# Look for .env next to manage.py (backend/) first, then project root
-_ENV_PATH = _BACKEND_DIR / '.env'
+# Prefer the repository-root .env used by local setup, then the backend-local
+# file used by deployments that set backend/ as their working directory.
+_ENV_PATH = BASE_DIR / '.env'
 if not _ENV_PATH.exists():
-    _ENV_PATH = BASE_DIR / '.env'
+    _ENV_PATH = _BACKEND_DIR / '.env'
 config = Config(RepositoryEnv(str(_ENV_PATH))) if _ENV_PATH.exists() else AutoConfig()
 
 import os
@@ -95,12 +96,11 @@ REST_FRAMEWORK = {
         'store.throttles.AnonLoggingRateThrottle',
     ],
    'DEFAULT_THROTTLE_RATES': {
-    'user': '1000/hour',
-    'anon': '200/hour',
-    'login': '50/hour',
-    'otp': '50/hour',
-    'payment': '100/hour',
-    'vendor': '1000/hour',
+    'user': '2000/hour',
+    'anon': '500/hour',
+    'login': '100/hour',
+    'otp': '100/hour',
+    'payment': '200/hour',
 }
 
 }
@@ -111,7 +111,11 @@ STATIC_ROOT = _BACKEND_DIR / 'staticfiles'
 STATICFILES_STORAGE = 'whitenoise.storage.CompressedStaticFilesStorage'
 
 MEDIA_URL = '/media/'
-MEDIA_ROOT = _BACKEND_DIR / 'media'
+_PROJECT_MEDIA_DIR = BASE_DIR / 'media'
+MEDIA_ROOT = Path(os.environ.get(
+    'MEDIA_ROOT',
+    str(_PROJECT_MEDIA_DIR if _PROJECT_MEDIA_DIR.is_dir() else _BACKEND_DIR / 'media'),
+))
 
 CORS_ALLOW_ALL_ORIGINS = DEBUG
 DEFAULT_AUTO_FIELD = 'django.db.models.BigAutoField'
@@ -138,16 +142,24 @@ USE_TZ = True
 # ─────────────────────────────────────────────────────────────
 
 # Email (SMTP) configuration
-EMAIL_BACKEND = 'django.core.mail.backends.smtp.EmailBackend'
 EMAIL_HOST = config('EMAIL_HOST', default='smtp.gmail.com', cast=str)
 EMAIL_PORT = config('EMAIL_PORT', default=587, cast=int)
 EMAIL_USE_TLS = config('EMAIL_USE_TLS', default=True, cast=bool)
 EMAIL_HOST_USER = config('EMAIL_HOST_USER', default='', cast=str)
 EMAIL_HOST_PASSWORD = config('EMAIL_HOST_PASSWORD', default='', cast=str)
+EMAIL_BACKEND = config(
+    'EMAIL_BACKEND',
+    default='django.core.mail.backends.smtp.EmailBackend',
+    cast=str,
+)
 
 # Sender identity
-DEFAULT_FROM_EMAIL = EMAIL_HOST_USER
 EMAIL_FROM_ADDRESS = config('EMAIL_FROM_ADDRESS', default=EMAIL_HOST_USER)
+DEFAULT_FROM_EMAIL = EMAIL_FROM_ADDRESS or (
+    'no-reply@localhost'
+    if EMAIL_BACKEND == 'django.core.mail.backends.console.EmailBackend'
+    else ''
+)
 
 # OTP
 OTP_TTL_MINUTES = config('OTP_TTL_MINUTES', default=10, cast=int)

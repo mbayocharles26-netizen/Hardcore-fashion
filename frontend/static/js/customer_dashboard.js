@@ -6,6 +6,12 @@ function customerApiFetch(path, options = {}) {
   return apiFetch('/customer/' + path, options);
 }
 
+function customerLogout() {
+  removeToken();
+  document.cookie = 'access_token=; path=/; max-age=0; SameSite=Lax';
+  window.location.href = '/login/';
+}
+
 // ── Tab switching ─────────────────────────────────────────────────────────────
 function switchTab(name) {
   document.querySelectorAll('.admin-tab').forEach(b => b.classList.toggle('active', b.dataset.tab === name));
@@ -19,14 +25,12 @@ async function loadDashboardOverview() {
   const d = await res.json();
 
   document.getElementById('customer-greeting').textContent = `Welcome back, ${esc(d.first_name || d.username || 'there')}!`;
-  document.getElementById('customer-points-badge').textContent = `${d.loyalty_points || 0} pts`;
 
   const grid = document.getElementById('customer-metric-grid');
   if (grid) {
     grid.innerHTML = [
       `<div class="metric"><span>Total Orders</span><strong>${esc(d.total_orders)}</strong></div>`,
       `<div class="metric"><span>Total Spent</span><strong style="color:var(--gold)">${money(d.total_spent)}</strong></div>`,
-      `<div class="metric"><span>Loyalty Points</span><strong>${esc(d.loyalty_points)}</strong></div>`,
       `<div class="metric"><span>Wishlist Items</span><strong>${esc(d.wishlist_count)}</strong></div>`,
       `<div class="metric"><span>Pending Orders</span><strong>${esc(d.pending_orders)}</strong></div>`,
     ].join('');
@@ -56,8 +60,8 @@ async function loadDashboardOverview() {
           datasets: [{
             label: 'Spent (RWF)',
             data: d.spend_trend.map(r => r.total),
-            borderColor: '#c9a84c',
-            backgroundColor: 'rgba(201,168,76,0.12)',
+            borderColor: '#c8cdd3',
+            backgroundColor: 'rgba(200, 205, 211,0.12)',
             tension: 0.3,
             fill: true,
           }],
@@ -77,6 +81,120 @@ async function loadDashboardOverview() {
 }
 
 // ── Orders ────────────────────────────────────────────────────────────────────
+let customerProductsCache = [];
+let customerCartItems = [];
+
+async function loadCustomerCart() {
+  const content = document.getElementById('customer-cart-content');
+  if (!content) return;
+  const res = await apiFetch('/cart/');
+  if (!res.ok) {
+    content.innerHTML = '<p style="color:var(--muted)">Your cart could not be loaded.</p>';
+    return;
+  }
+  const data = await res.json();
+  customerCartItems = Array.isArray(data.items) ? data.items : [];
+  renderCustomerCart();
+}
+
+function renderCustomerCart() {
+  const content = document.getElementById('customer-cart-content');
+  if (!content) return;
+  const count = customerCartItems.reduce((sum, item) => sum + Number(item.quantity || 0), 0);
+  const badge = document.getElementById('customer-cart-count');
+  if (badge) {
+    badge.textContent = count;
+    badge.style.display = count ? '' : 'none';
+  }
+  if (!customerCartItems.length) {
+    content.innerHTML = '<div class="admin-block customer-cart-empty"><h2>Your cart is empty</h2><p style="color:var(--muted)">Browse the Products page to find something you like.</p><button class="btn btn-gold" onclick="switchTab(\'products\'); loadCustomerProducts()">Browse Products</button></div>';
+    return;
+  }
+  const total = customerCartItems.reduce((sum, item) => sum + Number(item.subtotal || 0), 0);
+  content.innerHTML = `<div class="customer-cart-layout">
+    <div class="customer-cart-items">${customerCartItems.map(item => `
+      <article class="customer-cart-item">
+        <div class="customer-cart-item-main"><span class="customer-cart-item-mark">HF</span><div><h2>${esc(item.product_name)}</h2><span>${money(item.product_price)} each</span></div></div>
+        <div class="customer-cart-item-controls">
+          <div class="customer-quantity-control"><button type="button" aria-label="Decrease quantity" onclick="changeCustomerCartQuantity(${Number(item.id)}, -1)">−</button><strong>${Number(item.quantity)}</strong><button type="button" aria-label="Increase quantity" onclick="changeCustomerCartQuantity(${Number(item.id)}, 1)">+</button></div>
+          <strong class="customer-cart-subtotal">${money(item.subtotal)}</strong>
+          <button type="button" class="customer-cart-remove" onclick="removeCustomerCartItem(${Number(item.id)})">Remove</button>
+        </div>
+      </article>`).join('')}</div>
+    <aside class="admin-block customer-cart-summary"><span class="customer-page-kicker">Order summary</span><h2>Cart total</h2><strong>${money(total)}</strong><p style="color:var(--muted)">Delivery options and final details are confirmed at checkout.</p><a class="btn btn-gold" href="/checkout/">Continue to Checkout</a><button class="btn btn-dark" onclick="switchTab('products'); loadCustomerProducts()">Continue Shopping</button></aside>
+  </div>`;
+}
+
+async function changeCustomerCartQuantity(itemId, delta) {
+  const item = customerCartItems.find(row => Number(row.id) === Number(itemId));
+  if (!item) return;
+  const quantity = Number(item.quantity) + Number(delta);
+  if (quantity < 1) return removeCustomerCartItem(itemId);
+  const res = await apiFetch(`/cart/${Number(itemId)}/`, { method: 'PATCH', body: JSON.stringify({ quantity }) });
+  if (!res.ok) {
+    showToast('That quantity is not available.');
+    await loadCustomerCart();
+    return;
+  }
+  const data = await res.json();
+  customerCartItems = Array.isArray(data.items) ? data.items : [];
+  renderCustomerCart();
+  if (typeof updateCartBadge === 'function') updateCartBadge();
+}
+
+async function removeCustomerCartItem(itemId) {
+  const res = await apiFetch(`/cart/${Number(itemId)}/`, { method: 'DELETE' });
+  if (!res.ok) { showToast('Could not remove that item.'); return; }
+  await loadCustomerCart();
+  if (typeof updateCartBadge === 'function') updateCartBadge();
+}
+
+async function loadCustomerProducts() {
+  const grid = document.getElementById('customer-products-grid');
+  if (!grid) return;
+  grid.innerHTML = '<p style="color:var(--muted)">Loading products…</p>';
+  try {
+    const res = await apiFetch('/products/');
+    if (!res.ok) throw new Error('Could not load products');
+    const data = await res.json();
+    customerProductsCache = Array.isArray(data) ? data : (data.results || []);
+    renderCustomerProducts(customerProductsCache);
+  } catch (error) {
+    grid.innerHTML = '<p style="color:var(--muted)">Products could not be loaded right now.</p>';
+  }
+}
+
+function filterCustomerProducts() {
+  const query = (document.getElementById('customer-product-search')?.value || '').trim().toLowerCase();
+  const matches = customerProductsCache.filter(product =>
+    `${product.name || ''} ${product.category_name || ''} ${product.description || ''}`.toLowerCase().includes(query)
+  );
+  renderCustomerProducts(matches);
+}
+
+function renderCustomerProducts(products) {
+  const grid = document.getElementById('customer-products-grid');
+  if (!grid) return;
+  if (!products.length) {
+    grid.innerHTML = '<p class="customer-products-empty">No products match your search.</p>';
+    return;
+  }
+  grid.innerHTML = products.map(product => {
+    const id = Number(product.id);
+    const stock = Number(product.stock || 0);
+    const image = product.image ? `<img src="${esc(product.image)}" alt="${esc(product.name)}" loading="lazy" />` : '<span class="customer-product-image-placeholder">HF</span>';
+    return `<article class="customer-product-card">
+      <a class="customer-product-image" href="/products/${encodeURIComponent(product.slug || '')}/">${image}</a>
+      <div class="customer-product-info">
+        <span class="customer-product-category">${esc(product.category_name || 'Hardcore Fashion')}</span>
+        <h2><a href="/products/${encodeURIComponent(product.slug || '')}/">${esc(product.name)}</a></h2>
+        <div class="customer-product-meta"><strong>${money(product.price)}</strong><span class="${stock > 0 ? 'in-stock' : 'out-stock'}">${stock > 0 ? 'In stock' : 'Sold out'}</span></div>
+        <button class="btn btn-gold customer-product-add" ${stock <= 0 ? 'disabled' : ''} onclick="addToCart(${id})">${stock > 0 ? 'Add to Cart' : 'Unavailable'}</button>
+      </div>
+    </article>`;
+  }).join('');
+}
+
 async function loadOrders() {
   const statusFilter = document.getElementById('order-status-filter')?.value || '';
   const qs = statusFilter ? `?status=${statusFilter}` : '';
@@ -87,10 +205,10 @@ async function loadOrders() {
   const orders = await res.json();
   if (!orders.length) { el.innerHTML = '<p style="color:var(--muted)">No orders found.</p>'; return; }
   el.innerHTML = orders.map(o => {
-    const statusColor = { pending: '#c9a84c', processing: '#4aa3ff', shipped: '#4caf50', delivered: '#4caf50', cancelled: '#f44' }[o.status] || '#aaa';
-    const paymentBanner = o.status === 'processing' && o.shipment?.tracking_number
+    const statusColor = { pending: '#c8cdd3', processing: '#4aa3ff', shipped: '#4caf50', delivered: '#4caf50', cancelled: '#f44' }[o.status] || '#aaa';
+    const paymentBanner = o.shipment?.tracking_number
       ? `<div style="background:rgba(76,175,80,0.12);border:1px solid #4caf50;border-radius:6px;padding:0.5rem 0.75rem;margin-top:0.5rem;font-size:0.9rem">
-           ✅ <strong>Payment Confirmed</strong> — Tracking code: <strong style="color:var(--gold)">${esc(o.shipment.tracking_number)}</strong>
+           <strong>Shipment tracking</strong> — <strong style="color:var(--gold)">${esc(o.shipment.tracking_number)}</strong>
            <a href="/track-shipment/?code=${esc(o.shipment.tracking_number)}" class="btn btn-gold" style="padding:0.3rem 0.6rem;font-size:0.8rem;margin-left:0.5rem">Track</a>
          </div>`
       : o.status === 'cancelled'
@@ -112,6 +230,7 @@ async function loadOrders() {
       <div style="margin-top:0.5rem;display:flex;gap:0.5rem;flex-wrap:wrap">
         <button class="btn btn-dark" onclick="openOrderDetail(${Number(o.id)})">View Details</button>
         <button class="btn btn-dark" onclick="downloadOrderInvoice(${Number(o.id)})">Invoice</button>
+        <button class="btn btn-gold" onclick="buyOrderAgain(${Number(o.id)}, this)">Buy Again</button>
       </div>
     </div>`;
   }).join('');
@@ -134,10 +253,11 @@ async function openOrderDetail(orderId) {
       ${o.shipment ? `
         <div class="metric"><span>Tracking Code</span><strong style="color:var(--gold)">${esc(o.shipment.tracking_number)}</strong></div>
         <div class="metric"><span>Shipment Status</span><strong>${esc(o.shipment.status)}</strong></div>
+        <a class="btn btn-gold" href="/track-shipment/?code=${encodeURIComponent(o.shipment.tracking_number || '')}">Track Shipment</a>
       ` : o.status === 'cancelled' ? `
         <div style="color:#f44;padding:0.5rem 0">❌ Payment was rejected — order cancelled.</div>
       ` : `
-        <div style="color:#c9a84c;padding:0.5rem 0">🕐 Awaiting payment confirmation from vendor.</div>
+        <div style="color:#c8cdd3;padding:0.5rem 0">🕐 Awaiting payment confirmation.</div>
       `}
     </div>
     <table class="admin-table">
@@ -167,6 +287,33 @@ async function downloadOrderInvoice(orderId) {
   a.download = `invoice-${orderId}.txt`;
   a.click();
   URL.revokeObjectURL(a.href);
+}
+
+async function buyOrderAgain(orderId, button) {
+  const originalLabel = button?.textContent || 'Buy Again';
+  if (button) { button.disabled = true; button.textContent = 'Adding…'; }
+  try {
+    const res = await customerApiFetch(`orders/${orderId}/`);
+    if (!res.ok) throw new Error('Could not load this order');
+    const order = await res.json();
+    const items = (order.items || []).filter(item => Number(item.product) > 0 && Number(item.quantity) > 0);
+    if (!items.length) throw new Error('This order has no available products');
+    let added = 0;
+    for (const item of items) {
+      const addRes = await apiFetch('/cart/', {
+        method: 'POST',
+        body: JSON.stringify({ product_id: Number(item.product), quantity: Number(item.quantity) }),
+      });
+      if (addRes.ok) added += 1;
+    }
+    if (!added) throw new Error('No items could be added to your cart');
+    if (typeof updateCartBadge === 'function') updateCartBadge();
+    showToast(added === items.length ? 'Order items added to your cart.' : `${added} of ${items.length} items added to your cart.`);
+  } catch (error) {
+    showToast(error.message || 'Could not add these products to your cart.');
+  } finally {
+    if (button) { button.disabled = false; button.textContent = originalLabel; }
+  }
 }
 
 // ── Refunds ───────────────────────────────────────────────────────────────────
@@ -200,7 +347,7 @@ async function loadCustomerRefunds() {
     return;
   }
 
-  const statusColor = s => ({ pending: '#c9a84c', approved: '#4caf50', rejected: '#f44', processed: '#4aa3ff' }[s] || '#aaa');
+  const statusColor = s => ({ pending: '#c8cdd3', approved: '#4caf50', rejected: '#f44', processed: '#4aa3ff' }[s] || '#aaa');
   table.innerHTML = refunds.map(r => `
     <tr>
       <td>#${Number(r.id)}</td>
@@ -287,30 +434,6 @@ async function removeWishlistItem(itemId) {
   if (res.ok) loadWishlist();
 }
 
-// ── Wallet / Loyalty ──────────────────────────────────────────────────────────
-async function loadWallet() {
-  const res = await customerApiFetch('wallet/');
-  if (!res.ok) return;
-  const d = await res.json();
-  document.getElementById('wallet-balance').textContent = d.balance ?? '—';
-  document.getElementById('wallet-earned').textContent  = d.total_earned ?? '—';
-  document.getElementById('wallet-spent').textContent   = d.total_spent ?? '—';
-
-  const tbody = document.getElementById('loyalty-table');
-  if (tbody && Array.isArray(d.transactions)) {
-    tbody.innerHTML = d.transactions.length
-      ? d.transactions.map(t => `
-          <tr>
-            <td>${esc(t.type)}</td>
-            <td style="color:${t.points > 0 ? '#4caf50' : '#f44'}">${t.points > 0 ? '+' : ''}${esc(t.points)}</td>
-            <td>${esc(t.balance_after)}</td>
-            <td>${esc(t.note || '—')}</td>
-            <td>${esc(new Date(t.created_at).toLocaleDateString())}</td>
-          </tr>`).join('')
-      : '<tr><td colspan="5" style="color:var(--muted)">No transactions yet.</td></tr>';
-  }
-}
-
 // ── Search History ───────────────────────────────────────────────────────────
 function loadSearchHistory() {
   const el = document.getElementById('search-history-list');
@@ -348,6 +471,7 @@ async function loadNotifications() {
         <div class="admin-block" style="margin-bottom:0.5rem;${n.is_read ? 'opacity:0.6' : ''}">
           <strong>${esc(n.title)}</strong>
           <p style="color:var(--muted);font-size:0.85rem;margin:0.2rem 0">${esc(n.body || '')}</p>
+          ${n.receipt_url ? `<a class="btn btn-gold" href="${esc(n.receipt_url)}" style="display:inline-block;margin:.5rem 0">View payment receipt</a>` : ''}
           <small style="color:var(--muted)">${esc(new Date(n.created_at).toLocaleString())}</small>
         </div>`).join('')
     : '<p style="color:var(--muted)">No notifications.</p>';
@@ -358,6 +482,7 @@ async function loadProfile() {
   const res = await customerApiFetch('profile/');
   if (!res.ok) return;
   const d = await res.json();
+  document.getElementById('prof-customer-id').textContent = `CUS-${String(d.customer_id).padStart(6, '0')}`;
   document.getElementById('prof-username').textContent = d.username || '—';
   document.getElementById('prof-email').textContent    = d.email    || '—';
   document.getElementById('prof-since').textContent    = d.date_joined ? new Date(d.date_joined).toLocaleDateString() : '—';
@@ -411,10 +536,37 @@ async function changePassword(e) {
 }
 
 async function confirmDeleteAccount() {
-  if (!confirm('Are you sure? This cannot be undone.')) return;
-  const res = await customerApiFetch('profile/delete/', { method: 'DELETE' });
-  if (res.ok) { showToast('Account deleted.'); window.location.href = '/'; }
-  else showToast('Delete failed.');
+  if (!confirm('Permanently delete your account? This cannot be undone.')) return;
+  const password = prompt('Enter your password to confirm account deletion:');
+  if (!password) return;
+  const res = await customerApiFetch('profile/delete/', {
+    method: 'DELETE',
+    body: JSON.stringify({ password }),
+  });
+  if (res.ok) {
+    removeToken();
+    window.location.href = '/';
+  } else {
+    const data = await res.json().catch(() => ({}));
+    showToast(data.password || data.detail || 'Delete failed.');
+  }
+}
+
+async function confirmDeactivateAccount() {
+  if (!confirm('Deactivate your account? You will be signed out and need an admin to reactivate it.')) return;
+  const password = prompt('Enter your password to confirm account deactivation:');
+  if (!password) return;
+  const res = await customerApiFetch('profile/deactivate/', {
+    method: 'POST',
+    body: JSON.stringify({ password }),
+  });
+  if (res.ok) {
+    removeToken();
+    window.location.href = '/';
+  } else {
+    const data = await res.json().catch(() => ({}));
+    showToast(data.password || data.detail || 'Deactivation failed.');
+  }
 }
 
 // ── Addresses ─────────────────────────────────────────────────────────────────
@@ -537,9 +689,10 @@ document.addEventListener('DOMContentLoaded', async () => {
       const tab = btn.dataset.tab;
       switchTab(tab);
       if (tab === 'orders')         loadOrders();
+      if (tab === 'products')      loadCustomerProducts();
+      if (tab === 'cart')          loadCustomerCart();
       if (tab === 'refunds')        loadCustomerRefunds();
       if (tab === 'wishlist')       loadWishlist();
-      if (tab === 'wallet')         loadWallet();
       if (tab === 'notifications')  loadNotifications();
       if (tab === 'search-history') loadSearchHistory();
       if (tab === 'profile')        { loadProfile(); loadAddresses(); loadReviews(); }
@@ -554,4 +707,5 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   // Initial load
   await loadDashboardOverview();
+  await loadCustomerCart();
 });

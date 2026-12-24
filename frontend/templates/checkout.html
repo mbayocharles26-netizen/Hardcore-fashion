@@ -47,8 +47,14 @@
             <label>Delivery Address</label>
             <textarea id="customer_address" rows="3" required placeholder="123 Street, City, Postcode"></textarea>
           </div>
+          <div class="form-group" style="padding:1rem;border:1px solid var(--border);border-radius:10px;background:var(--card-bg,#181a1c)">
+            <strong>Pay by Mobile Money</strong>
+            <p style="margin:.5rem 0;color:var(--muted)">Send the exact order total to <strong>+250 793 465 439</strong> on Mobile Money. Enter the payment transaction reference below so our admin can verify it.</p>
+            <label for="payment_reference">Mobile Money transaction reference</label>
+            <input type="text" id="payment_reference" maxlength="128" required placeholder="Reference from your payment confirmation" />
+          </div>
           <button id="checkout-btn" type="button" class="btn btn-gold" style="width:100%;margin-top:1rem;padding:0.9rem">
-            Pay with Flutterwave — <span id="checkout-total">RWF 0</span>
+            Place Order — <span id="checkout-total">RWF 0</span>
           </button>
         </form>
       </div>
@@ -119,40 +125,37 @@
     const email = document.getElementById('customer_email').value.trim();
     const phone = document.getElementById('customer_phone').value.trim();
     const address = document.getElementById('customer_address').value.trim();
+    const paymentReference = document.getElementById('payment_reference').value.trim();
 
-    if (!name || !email || !address) {
-      showToast('Please fill in all required fields.');
+    if (!name || !email || !address || !paymentReference) {
+      showToast('Enter your delivery details and Mobile Money payment reference.');
       return;
     }
 
-    btn.textContent = 'Processing…';
+    btn.textContent = 'Placing order…';
     btn.disabled = true;
 
-    const res = await apiFetch('/flutterwave/initialize/', {
+    const res = await apiFetch('/checkout/', {
       method: 'POST',
       body: JSON.stringify({
         customer_name: name,
         customer_email: email,
         customer_phone: phone,
         customer_address: address,
+        payment_method: 'mobile_money',
+        payment_reference: paymentReference,
       }),
     });
 
     const payload = await res.json().catch(() => ({}));
     if (!res.ok) {
-      showToast(payload?.error || 'Payment initialization failed.');
-      btn.textContent = `Pay with Flutterwave — ${fmt(total)}`;
+      showToast(payload?.error || 'Could not place your order.');
+      btn.textContent = `Place Order — ${fmt(total)}`;
       btn.disabled = false;
       return;
     }
 
-    if (payload.payment_link) {
-      window.location.href = payload.payment_link;
-    } else {
-      showToast('No payment link returned.');
-      btn.textContent = `Pay with Flutterwave — ${fmt(total)}`;
-      btn.disabled = false;
-    }
+    window.location.href = `/order/confirmation/${Number(payload.id)}/`;
   });
 })();
 </script>

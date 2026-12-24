@@ -25,7 +25,7 @@ class Command(BaseCommand):
 
         try:
             send_otp_email(to_email=email, otp_code=otp, subject='Test OTP Code')
-            self.stdout.write(self.style.SUCCESS(f'Successfully sent OTP {otp} to {email}'))
+            self.stdout.write(self.style.SUCCESS(f'Successfully sent OTP email to {email}'))
         except Exception as exc:
             self.stderr.write(self.style.ERROR(f'Failed to send OTP: {exc}'))
             raise

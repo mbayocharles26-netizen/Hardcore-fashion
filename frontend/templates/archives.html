@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}Archives | Hardcore Fashion{% endblock %}
+
+{% block content %}
+<section class="archives-page">
+  <header class="archives-heading">
+    <span class="section-kicker">Hardcore Fashion</span>
+    <h1>Archives</h1>
+    <p>Campaigns, collections, and moments from the world of Hardcore Fashion.</p>
+  </header>
+  {% if archive_items %}
+  <div class="archives-grid">
+    {% for item in archive_items %}
+    <article class="archive-card">
+      <div class="archive-card-media">
+        {% if item.video %}
+        <video src="{{ item.video.url }}" controls preload="metadata" playsinline aria-label="{{ item.title }}"></video>
+        {% else %}
+        <img src="{{ item.image.url }}" alt="{{ item.title }}" loading="lazy" />
+        {% endif %}
+      </div>
+      <div class="archive-card-copy">
+        <div><h2>{{ item.title }}</h2>{% if item.is_featured %}<span class="archive-featured-tag">Featured</span>{% endif %}</div>
+        {% if item.caption %}<p>{{ item.caption }}</p>{% endif %}
+      </div>
+    </article>
+    {% endfor %}
+  </div>
+  {% else %}
+  <div class="archives-empty"><h2>New memories are on the way.</h2><p>Check back soon for the latest from our archive.</p></div>
+  {% endif %}
+</section>
+{% endblock %}

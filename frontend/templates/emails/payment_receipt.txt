@@ -1,0 +1,24 @@
+HARDCORE FASHION — PAYMENT RECEIPT
+
+Payment confirmed for Order #{{ order.id }}
+Receipt: HF-{{ order.id|stringformat:"06d" }}
+Date: {{ confirmed_at|date:"d M Y, H:i" }}
+
+Customer: {{ order.customer_name }}
+Email: {{ order.customer_email }}
+Payment method: {{ payment_label }}
+Payment reference: {{ order.flutterwave_transaction_id|default:"Not provided" }}
+
+Items:
+{% for item in items %}- {{ item.product.name }} — {{ item.quantity }} x RWF {{ item.price|floatformat:0 }} = RWF {{ item.line_total|floatformat:0 }}
+{% endfor %}
+Subtotal: RWF {{ order.subtotal|floatformat:0 }}
+Shipping: RWF {{ order.shipping_cost|floatformat:0 }}
+Tax: RWF {{ order.tax_amount|floatformat:0 }}
+TOTAL PAID: RWF {{ order.total_price|floatformat:0 }}
+
+Thank you for choosing Hardcore Fashion.
+
+Hardcore Fashion Admin
+Payment verified and confirmed
+{{ admin_email }}

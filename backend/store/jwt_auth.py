@@ -36,8 +36,6 @@ def _get_user_role(user) -> str:
     profile = getattr(user, 'admin_profile', None)
     if profile and getattr(profile, 'is_active', False):
         return 'admin'
-    if getattr(user, 'vendor_profile', None):
-        return 'vendor'
     return 'customer'
 
 

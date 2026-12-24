@@ -33,18 +33,20 @@ def _profile(user):
 # ── Serializers ────────────────────────────────────────────────────────────────
 
 class CustomerProfileSerializer(serializers.ModelSerializer):
+    customer_id = serializers.IntegerField(source='user.id', read_only=True)
     username   = serializers.CharField(source='user.username', read_only=True)
     email      = serializers.EmailField(source='user.email', read_only=True)
+    date_joined = serializers.DateTimeField(source='user.date_joined', read_only=True)
     first_name = serializers.CharField(source='user.first_name')
     last_name  = serializers.CharField(source='user.last_name')
 
     class Meta:
         model  = CustomerProfile
         fields = [
-            'username', 'email', 'first_name', 'last_name',
+            'customer_id', 'username', 'email', 'date_joined', 'first_name', 'last_name',
             'phone', 'avatar', 'loyalty_points', 'preferred_currency', 'created_at',
         ]
-        read_only_fields = ['username', 'email', 'loyalty_points', 'created_at']
+        read_only_fields = ['customer_id', 'username', 'email', 'date_joined', 'loyalty_points', 'created_at']
 
     def update(self, instance, validated_data):
         user_data = validated_data.pop('user', {})
@@ -323,6 +325,44 @@ class CustomerNotificationsView(APIView):
                 'order_id':   order.id,
                 'created_at': order.order_date.isoformat(),
             })
+        # Present separate, actionable payment and delivery notices in the account.
+        notifications = []
+        for order in orders:
+            created_at = order.payment_confirmed_at or order.order_date
+            base = {'order_id': order.id, 'created_at': created_at.isoformat()}
+            if order.status in {'processing', 'shipped', 'delivered'}:
+                notifications.append({
+                    **base,
+                    'id': f'payment-{order.id}',
+                    'title': f'Payment confirmed for Order #{order.id}',
+                    'body': f'Your payment was accepted. Order status: {order.status}. Total paid: RWF {order.total_price}. Your receipt is ready.',
+                    'receipt_url': f'/receipt/{order.id}/',
+                })
+            elif order.status == 'cancelled':
+                notifications.append({
+                    **base,
+                    'id': f'payment-{order.id}',
+                    'title': f'Payment needs attention for Order #{order.id}',
+                    'body': 'Your payment was not accepted. Please contact support if you believe this is an error.',
+                })
+            else:
+                notifications.append({
+                    **base,
+                    'id': f'payment-{order.id}',
+                    'title': f'Payment verification pending for Order #{order.id}',
+                    'body': 'Your Mobile Money payment reference is waiting for admin verification.',
+                })
+
+            shipment = getattr(order, 'shipment', None)
+            if shipment and shipment.status == Shipment.STATUS_IN_TRANSIT:
+                notifications.append({
+                    'id': f'transit-{order.id}',
+                    'title': f'Order #{order.id} is in transit',
+                    'body': f'Your shipment is on its way. Tracking number: {shipment.tracking_number}.',
+                    'order_id': order.id,
+                    'created_at': shipment.updated_at.isoformat(),
+                })
+        notifications.sort(key=lambda notice: notice['created_at'], reverse=True)
         return Response(notifications)
 
 
@@ -397,6 +437,18 @@ class CustomerDeleteAccountView(APIView):
             return Response({'password': 'Incorrect password.'}, status=status.HTTP_400_BAD_REQUEST)
         request.user.delete()
         return Response(status=status.HTTP_204_NO_CONTENT)
+
+
+class CustomerDeactivateAccountView(APIView):
+    permission_classes = [permissions.IsAuthenticated]
+
+    def post(self, request):
+        password = request.data.get('password', '')
+        if not request.user.check_password(password):
+            return Response({'password': 'Incorrect password.'}, status=status.HTTP_400_BAD_REQUEST)
+        request.user.is_active = False
+        request.user.save(update_fields=['is_active'])
+        return Response({'detail': 'Account deactivated.'}, status=status.HTTP_200_OK)
 
 
 # ── Addresses ──────────────────────────────────────────────────────────────────

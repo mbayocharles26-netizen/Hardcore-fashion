@@ -27,7 +27,7 @@
         />
         <ul id="search-suggestions" style="
           display:none;position:absolute;top:100%;left:0;right:0;z-index:999;
-          background:#111;border:1px solid rgba(201,168,76,0.35);border-radius:0 0 8px 8px;
+          background:#111;border:1px solid rgba(200, 205, 211,0.35);border-radius:0 0 8px 8px;
           list-style:none;margin:0;padding:0;max-height:320px;overflow-y:auto
         "></ul>
       </div>
@@ -190,7 +190,7 @@ function saveSearchQuery(q) {
       info.style.cssText = 'flex:1;min-width:0';
       info.innerHTML = `
         <div style="font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(p.name)}</div>
-        <div style="font-size:0.78rem;color:#c9a84c">RWF ${Number(p.price).toLocaleString()}</div>
+        <div style="font-size:0.78rem;color:#c8cdd3">RWF ${Number(p.price).toLocaleString()}</div>
       `;
       li.appendChild(info);
 
@@ -200,7 +200,7 @@ function saveSearchQuery(q) {
         window.location.href = `/products/${esc(p.slug)}/`;
       });
 
-      li.addEventListener('mouseenter', () => li.style.background = 'rgba(201,168,76,0.12)');
+      li.addEventListener('mouseenter', () => li.style.background = 'rgba(200, 205, 211,0.12)');
       li.addEventListener('mouseleave', () => li.style.background = '');
 
       list.appendChild(li);
@@ -208,7 +208,7 @@ function saveSearchQuery(q) {
 
     // "See all results" footer
     const footer = document.createElement('li');
-    footer.style.cssText = 'padding:0.55rem 0.9rem;text-align:center;color:#c9a84c;font-size:0.85rem;cursor:pointer;font-weight:600';
+    footer.style.cssText = 'padding:0.55rem 0.9rem;text-align:center;color:#c8cdd3;font-size:0.85rem;cursor:pointer;font-weight:600';
     footer.textContent = `See all results for "${esc(input.value.trim())}"`;
     footer.addEventListener('mousedown', e => { e.preventDefault(); input.form.submit(); });
     list.appendChild(footer);

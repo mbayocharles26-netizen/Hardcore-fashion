@@ -18,7 +18,7 @@ from rest_framework_simplejwt.tokens import AccessToken
 def _get_user(token_str):
     try:
         token = AccessToken(token_str)
-        return User.objects.select_related('vendor_profile').filter(
+        return User.objects.filter(
             id=token['user_id'], is_active=True
         ).first() or AnonymousUser()
     except (InvalidToken, TokenError, KeyError):

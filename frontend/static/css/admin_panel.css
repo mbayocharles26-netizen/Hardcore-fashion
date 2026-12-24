@@ -34,7 +34,7 @@
 .admin-tab:hover {
   border-color: var(--gold);
   color: var(--gold);
-  background: rgba(201, 168, 76, 0.08);
+  background: rgba(200, 205, 211, 0.08);
 }
 .admin-main {
   padding: 1.5rem;
@@ -139,6 +139,22 @@
   grid-column: span 2;
   min-height: 86px;
 }
+.product-gallery-upload { display: grid; gap: .35rem; color: var(--muted); font-size: .85rem; }
+.product-gallery-upload input { width: 100%; }
+.product-gallery-upload small,
+.admin-product-image-preview small { color: var(--muted); font-size: .75rem; }
+.admin-product-image-preview { display: grid; gap: .45rem; }
+.admin-product-image-thumbnails { display: flex; gap: .5rem; flex-wrap: wrap; }
+.admin-product-image-thumbnails img { width: 72px; height: 72px; object-fit: cover; border: 1px solid var(--border); border-radius: var(--radius); }
+.archive-admin-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(245px, 1fr)); gap: 1rem; }
+.archive-admin-card { min-width: 0; overflow: hidden; background: var(--card); border: 1px solid var(--border); border-radius: var(--radius); }
+.archive-admin-preview { aspect-ratio: 4 / 3; background: var(--surface-2); }
+.archive-admin-preview img, .archive-admin-preview video { width: 100%; height: 100%; object-fit: cover; display: block; }
+.archive-admin-copy { display: grid; gap: .65rem; padding: .9rem; }
+.archive-admin-copy h2 { font-size: 1rem; }
+.archive-admin-copy p { color: var(--muted); font-size: .8rem; }
+.archive-admin-copy label { display: flex; align-items: center; gap: .5rem; font-size: .8rem; color: var(--muted); }
+.archive-admin-copy input[type="checkbox"] { width: auto; }
 .admin-form input,
 .admin-form select,
 .admin-form textarea,
@@ -217,9 +233,14 @@ td {
   padding: 0.35rem 0.65rem;
   color: var(--muted);
 }
+.pill-list.category-list { display: grid; }
+.category-admin-item { display: flex; align-items: center; justify-content: space-between; gap: .75rem; width: 100%; padding: .65rem .75rem; border: 1px solid var(--border); border-radius: var(--radius); color: var(--text); background: var(--card); }
+.category-admin-item small { color: var(--muted); }
+.category-admin-actions { display: flex; align-items: center; gap: .4rem; }
+.category-admin-actions .btn { padding: .4rem .65rem; font-size: .75rem; }
 .alert-pill.low {
-  border-color: #f4a261;
-  color: #f4a261;
+  border-color: #c8cdd3;
+  color: #c8cdd3;
 }
 .setting-card {
   border: 1px solid var(--border);
@@ -313,14 +334,6 @@ td {
   }
 }
 
-/* ── Vendor dashboard layout (alias for admin-shell) ── */
-.admin-layout {
-  min-height: calc(100vh - 160px);
-  display: grid;
-  grid-template-columns: 240px 1fr;
-  background: #0f0f0f;
-}
-
 /* ── Sidebar logo ── */
 .sidebar-logo {
   font-size: 1.1rem;
@@ -331,7 +344,7 @@ td {
   letter-spacing: 1px;
 }
 
-/* ── Vendor form helpers ── */
+/* ── Form helpers ── */
 .form-row {
   display: flex;
   gap: 0.75rem;
@@ -354,7 +367,7 @@ td {
 
 textarea.form-input { resize: vertical; }
 
-/* ── Admin / vendor table ── */
+/* ── Admin table ── */
 .admin-table {
   width: 100%;
   border-collapse: collapse;
@@ -392,7 +405,7 @@ textarea.form-input { resize: vertical; }
 }
 .notification-item.unread {
   border-color: var(--gold);
-  background: rgba(201, 168, 76, 0.06);
+  background: rgba(200, 205, 211, 0.06);
 }
 .notification-item strong { display: block; margin-bottom: 0.3rem; }
 .notification-item p { color: var(--muted); font-size: 0.9rem; margin-bottom: 0.4rem; }
@@ -410,23 +423,6 @@ textarea.form-input { resize: vertical; }
 
 /* ── Muted helper ── */
 .muted { color: var(--muted); }
-
-/* ── Responsive: vendor layout ── */
-@media (max-width: 900px) {
-  .admin-layout {
-    grid-template-columns: 1fr;
-  }
-  .admin-layout .admin-sidebar {
-    position: static;
-    height: auto;
-    display: flex;
-    overflow-x: auto;
-    gap: 0.5rem;
-    padding: 0.75rem;
-  }
-  .admin-layout .sidebar-logo { display: none; }
-  .admin-layout .admin-tab { min-width: 120px; }
-}
 
 /* ── Sidebar avatar ── */
 .sidebar-avatar-wrap {
@@ -510,8 +506,7 @@ body.theme-light .nav-avatar {
   color: #000;
 }
 
-/* ── Vendor status badge in heading ── */
-#vendor-status-badge,
+/* ── Profile status badge in heading ── */
 #prof-status-badge {
   font-size: 0.8rem;
   font-weight: 600;
@@ -536,10 +531,22 @@ body.theme-light .nav-avatar {
   color: var(--gold) !important;
   border-color: var(--gold) !important;
 }
+.admin-logout {
+  width: 100%;
+  margin-top: .35rem;
+  padding: .75rem .9rem;
+  border: 1px solid rgba(217, 117, 128, .3);
+  border-radius: var(--radius);
+  color: #e6a0a8;
+  background: rgba(124, 43, 55, .13);
+  text-align: left;
+  cursor: pointer;
+}
+.admin-logout:hover { border-color: rgba(217, 117, 128, .6); background: rgba(124, 43, 55, .23); }
 
-/* ── Light mode overrides for admin/vendor panels ── */
+/* ── Light mode overrides for dashboards ── */
 body.theme-light .admin-shell,
-body.theme-light .admin-layout {
+body.theme-light .admin-shell {
   background: var(--bg);
 }
 body.theme-light .admin-sidebar {
@@ -568,6 +575,6 @@ body.theme-light .notification-item {
   border-color: var(--border);
 }
 body.theme-light .notification-item.unread {
-  background: rgba(181, 129, 40, 0.08);
+  background: rgba(200, 205, 211, 0.08);
   border-color: var(--gold);
 }

@@ -1,11 +1,12 @@
-from django.conf import settings
+import os
+
 from django.urls import path
 from django.shortcuts import render, get_object_or_404
 from django.http import FileResponse, HttpResponse
-import os
+from django.utils import timezone
 
 from django.db.models import Q
-from .models import Product, Category
+from .models import Product, Category, ArchiveMedia, Order, AdminProfile
 from .views import checkout_view, process_order, order_confirmation, login_redirect
 
 
@@ -18,6 +19,34 @@ def index(request):
     return render(request, 'index.html', {
         'featured': featured,
         'categories': categories,
+        'slideshow_items': ArchiveMedia.objects.filter(is_active=True, is_featured=True),
+    })
+
+
+def archives(request):
+    items = ArchiveMedia.objects.filter(is_active=True)
+    return render(request, 'archives.html', {'archive_items': items})
+
+
+def receipt_view(request, order_id):
+    user = _jwt_user(request)
+    if not user:
+        return render(request, '403.html', status=403)
+    order = get_object_or_404(
+        Order.objects.prefetch_related('items__product'),
+        pk=order_id,
+        user=user,
+        status__in=['processing', 'shipped', 'delivered'],
+    )
+    from django.conf import settings
+    signer = AdminProfile.objects.filter(is_active=True).select_related('user').exclude(user__email='').first()
+    admin_email = order.payment_confirmed_by_email or (signer.user.email if signer else settings.DEFAULT_FROM_EMAIL)
+    return render(request, 'receipt.html', {
+        'order': order,
+        'items': order.items.select_related('product').all(),
+        'confirmed_at': order.payment_confirmed_at or order.order_date or timezone.now(),
+        'payment_label': order.get_payment_method_display() or 'Payment',
+        'admin_email': admin_email,
     })
 
 
@@ -121,10 +150,6 @@ def admin_panel_view(request):
     return render(request, 'admin_panel.html')
 
 
-def vendor_dashboard_view(request):
-    return render(request, 'vendor_dashboard.html')
-
-
 def customer_dashboard_view(request):
     return render(request, 'customer_dashboard.html')
 
@@ -133,23 +158,28 @@ def reports_view(request):
     return render(request, 'reports.html')
 
 
-def vendor_refunds_view(request):
-    # Redirect to the refunds tab inside the vendor dashboard
-    from django.http import HttpResponseRedirect
-    return HttpResponseRedirect('/vendor-dashboard/?tab=refunds')
-
-
 def track_shipment_view(request):
     return render(request, 'track_shipment.html')
 
 
+def contact_view(request):
+    return render(request, 'contact.html')
+
+
+def _frontend_static(*parts):
+    """Resolve a path inside frontend/static regardless of rootDir."""
+    # Try next to manage.py first (works locally and on Render)
+    backend_dir = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+    candidate = os.path.join(backend_dir, '..', 'frontend', 'static', *parts)
+    candidate = os.path.normpath(candidate)
+    if os.path.exists(candidate):
+        return candidate
+    # Fallback: collectstatic output inside backend/staticfiles
+    return os.path.normpath(os.path.join(backend_dir, 'staticfiles', *parts))
+
+
 def service_worker(request):
-    sw_path = os.path.join(
-        settings.BASE_DIR,
-        'frontend',
-        'static',
-        'service-worker.js',
-    )
+    sw_path = _frontend_static('service-worker.js')
     with open(sw_path, 'rb') as f:
         response = HttpResponse(f.read(), content_type='application/javascript')
     response['Service-Worker-Allowed'] = '/'
@@ -158,13 +188,7 @@ def service_worker(request):
 
 
 def favicon(request):
-    icon_path = os.path.join(
-        settings.BASE_DIR,
-        'frontend',
-        'static',
-        'images',
-        'icon-192.png',
-    )
+    icon_path = _frontend_static('images', 'icon-192.png')
     return FileResponse(open(icon_path, 'rb'), content_type='image/png')
 
 
@@ -174,6 +198,8 @@ def offline(request):
 
 urlpatterns = [
     path('', index, name='index'),
+    path('archives/', archives, name='archives'),
+    path('receipt/<int:order_id>/', receipt_view, name='payment_receipt'),
     path('products/', products, name='products'),
     path('products/<slug:slug>/', product_detail, name='product_detail'),
     path('cart/', cart, name='cart'),
@@ -187,23 +213,18 @@ urlpatterns = [
     path('admin/dashboard/', admin_dashboard_view, name='admin_dashboard'),
     path('admin-panel/', admin_panel_view, name='admin_panel'),
 
-    path('vendor-dashboard/', vendor_dashboard_view, name='vendor_dashboard'),
     path('customer-dashboard/', customer_dashboard_view, name='customer_dashboard'),
 
     path('redirect/', login_redirect, name='login_redirect'),
 
-    # Legacy aliases
-
     path('dashboard/', lambda request: render(request, 'dashboard.html'), name='dashboard'),
-    path('vendor/', vendor_dashboard_view, name='vendor_dashboard_legacy'),
     path('customer/', customer_dashboard_view, name='customer_dashboard_legacy'),
 
-
     path('reports/', reports_view, name='reports'),
-    path('vendor-refunds/', vendor_refunds_view, name='vendor_refunds'),
     path('track-shipment/', track_shipment_view, name='track_shipment'),
     path('sw.js', service_worker, name='service_worker'),
     path('favicon.ico', favicon, name='favicon'),
     path('offline/', offline, name='offline'),
+    path('contact/', contact_view, name='contact'),
 ]
 

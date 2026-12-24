@@ -3,7 +3,9 @@
 {% block title %}My Account — Hardcore Fashion Store{% endblock %}
 
 {% block extra_head %}
+<style>body > footer { display: none !important; }</style>
 <link rel="stylesheet" href="{% static 'css/admin_panel.css' %}" />
+<link rel="stylesheet" href="{% static 'css/customer_dashboard.css' %}" />
 {% endblock %}
 
 {% block content %}
@@ -11,31 +13,37 @@
   You must be logged in to access this page. <a href="/login/">Login</a>
 </div>
 
-<div id="customer-panel" class="admin-layout" style="display:none">
-  <nav class="admin-sidebar">
-    <div class="sidebar-logo">👤 My Account</div>
+<div id="customer-panel" class="admin-layout customer-shell" style="display:none">
+  <nav class="admin-sidebar customer-sidebar" aria-label="Customer account navigation">
+    <a class="customer-brand" href="/" aria-label="Hardcore Fashion home"><span>HF</span><strong>MY ACCOUNT</strong></a>
     <div class="sidebar-avatar-wrap">
-      <img id="customer-sidebar-avatar" class="sidebar-avatar" src="" alt="" />
-      <span id="customer-sidebar-name" class="sidebar-avatar-name"></span>
+      <img id="customer-sidebar-avatar" class="sidebar-avatar" src="{% static 'images/icon-192.png' %}" alt="" />
+      <div class="customer-sidebar-identity"><span id="customer-sidebar-name" class="sidebar-avatar-name">Your account</span><small>Customer account</small></div>
     </div>
-    <button class="admin-tab active" data-tab="dashboard">🏠 Dashboard</button>
-    <button class="admin-tab" data-tab="orders">📦 My Orders</button>
-    <button class="admin-tab" data-tab="refunds">↩️ Refunds</button>
-    <button class="admin-tab" data-tab="wishlist">❤️ Wishlist <span id="wishlist-badge" class="badge badge-gold" style="display:none"></span></button>
-    <button class="admin-tab" data-tab="wallet">💳 Wallet &amp; Points</button>
-    <button class="admin-tab" data-tab="notifications">🔔 Notifications</button>
-    <button class="admin-tab" data-tab="search-history">🔍 Search History</button>
-    <button class="admin-tab" data-tab="profile">⚙️ Profile</button>
-    <button class="admin-tab admin-theme-toggle" id="customer-theme-btn" onclick="toggleTheme()" style="margin-top:auto">🌙 Dark Mode</button>
+    <span class="customer-nav-label">YOUR SPACE</span>
+    <button class="admin-tab customer-nav-item" data-tab="cart"><span class="customer-nav-icon" aria-hidden="true">🛒</span><span>Cart</span><span id="customer-cart-count" class="badge badge-gold" style="display:none"></span></button>
+    <button class="admin-tab customer-nav-item" data-tab="products"><span class="customer-nav-icon" aria-hidden="true">▣</span><span>Products</span></button>
+    <button class="admin-tab customer-nav-item active" data-tab="dashboard"><span class="customer-nav-icon" aria-hidden="true">⌂</span><span>Dashboard</span></button>
+    <button class="admin-tab customer-nav-item" data-tab="orders"><span class="customer-nav-icon" aria-hidden="true">▤</span><span>Order History</span></button>
+    <button class="admin-tab customer-nav-item" data-tab="refunds"><span class="customer-nav-icon" aria-hidden="true">↺</span><span>Refunds</span></button>
+    <button class="admin-tab customer-nav-item" data-tab="wishlist"><span class="customer-nav-icon" aria-hidden="true">♡</span><span>Wishlist</span><span id="wishlist-badge" class="badge badge-gold" style="display:none"></span></button>
+    <button class="admin-tab customer-nav-item" data-tab="notifications"><span class="customer-nav-icon" aria-hidden="true">◉</span><span>Notifications</span></button>
+    <button class="admin-tab customer-nav-item" data-tab="search-history"><span class="customer-nav-icon" aria-hidden="true">⌕</span><span>Search History</span></button>
+    <button class="admin-tab customer-nav-item" data-tab="profile"><span class="customer-nav-icon" aria-hidden="true">◌</span><span>Profile &amp; Settings</span></button>
+    <button class="admin-tab admin-theme-toggle customer-theme-toggle" id="customer-theme-btn" onclick="toggleTheme()">☾ <span>Dark Mode</span></button>
+    <button type="button" class="customer-logout" onclick="customerLogout()"><span aria-hidden="true">↪</span> Log out</button>
   </nav>
 
-  <main class="admin-main">
+  <main class="admin-main customer-main">
 
     <!-- ── Dashboard ──────────────────────────────────────────────────────── -->
     <section id="tab-dashboard" class="admin-view active">
-      <div class="admin-heading">
-        <h1 id="customer-greeting">Welcome back!</h1>
-        <span id="customer-points-badge" class="badge badge-gold"></span>
+      <div class="customer-dashboard-intro">
+        <div>
+          <span class="customer-page-kicker">Your space / Overview</span>
+          <h1 id="customer-greeting">Welcome back!</h1>
+          <p>Your orders and account details, all in one place.</p>
+        </div>
       </div>
 
       <div class="metric-grid" id="customer-metric-grid">
@@ -43,10 +51,9 @@
         <div class="metric skeleton" style="min-height:100px"></div>
         <div class="metric skeleton" style="min-height:100px"></div>
         <div class="metric skeleton" style="min-height:100px"></div>
-        <div class="metric skeleton" style="min-height:100px"></div>
       </div>
 
-      <div class="admin-grid two" style="margin-top:1.5rem">
+      <div class="admin-grid two customer-dashboard-panels" style="margin-top:1.5rem">
         <div class="admin-block">
           <h2>Monthly Spending Trend</h2>
           <div style="position:relative;height:220px"><canvas id="spend-trend-canvas"></canvas></div>
@@ -60,19 +67,50 @@
       <div class="admin-block" style="margin-top:1rem">
         <h2>Quick Links</h2>
         <div class="quick-links">
-          <button class="quick-link-btn" onclick="switchTab('orders')">📦 View All Orders</button>
+          <button class="quick-link-btn" onclick="switchTab('orders'); loadOrders()">📦 View Order History</button>
           <button class="quick-link-btn" onclick="switchTab('wishlist')">❤️ My Wishlist</button>
-          <button class="quick-link-btn" onclick="switchTab('wallet')">💳 Loyalty Points</button>
-          <a class="quick-link-btn" href="/products/">🛍️ Shop Now</a>
+          <button class="quick-link-btn" onclick="switchTab('products'); loadCustomerProducts()">🛍️ Browse Products</button>
           <a class="quick-link-btn" href="/track-shipment/">🚚 Track Shipment</a>
         </div>
       </div>
     </section>
 
     <!-- ── Orders ─────────────────────────────────────────────────────────── -->
+    <section id="tab-cart" class="admin-view">
+      <div class="customer-products-heading">
+        <div>
+          <span class="customer-page-kicker">Your selection / Ready when you are</span>
+          <h1>Shopping Cart</h1>
+          <p>Review your items and adjust quantities before checkout.</p>
+        </div>
+      </div>
+      <div id="customer-cart-content"><p style="color:var(--muted)">Loading your cart…</p></div>
+    </section>
+
+    <section id="tab-products" class="admin-view">
+      <div class="customer-products-heading">
+        <div>
+          <span class="customer-page-kicker">Discover / The collection</span>
+          <h1>Products</h1>
+          <p>Explore everything currently available in the store.</p>
+        </div>
+        <label class="customer-products-search">
+          <span class="sr-only">Search products</span>
+          <input id="customer-product-search" class="form-input" type="search" placeholder="Search products…" oninput="filterCustomerProducts()" />
+        </label>
+      </div>
+      <div id="customer-products-grid" class="customer-products-grid">
+        <p style="color:var(--muted)">Loading products…</p>
+      </div>
+    </section>
+
     <section id="tab-orders" class="admin-view">
       <div class="admin-heading">
-        <h1>My Orders</h1>
+        <div>
+          <span class="customer-page-kicker">Purchases / Receipts / Delivery</span>
+          <h1>Order History &amp; Details</h1>
+          <p>Review past and active purchases, invoices, receipts, delivery tracking, and buy items again.</p>
+        </div>
         <select id="order-status-filter" class="form-input" style="max-width:180px" onchange="loadOrders()">
           <option value="">All statuses</option>
           <option value="pending">Pending</option>
@@ -135,46 +173,6 @@
       </div>
     </section>
 
-    <!-- ── Wallet ─────────────────────────────────────────────────────────── -->
-    <section id="tab-wallet" class="admin-view">
-      <h1>Wallet &amp; Loyalty Points</h1>
-
-      <div class="metric-grid" style="margin-bottom:1.5rem">
-        <div class="metric">
-          <span>Current Balance</span>
-          <strong id="wallet-balance" style="color:var(--gold)">—</strong>
-        </div>
-        <div class="metric">
-          <span>Total Earned</span>
-          <strong id="wallet-earned">—</strong>
-        </div>
-        <div class="metric">
-          <span>Total Spent</span>
-          <strong id="wallet-spent">—</strong>
-        </div>
-      </div>
-
-      <div class="admin-block">
-        <h2>How Points Work</h2>
-        <ul class="points-info-list">
-          <li>🛍️ Earn <strong>1 point</strong> for every £1 spent</li>
-          <li>🎁 Redeem <strong>100 points = £1</strong> discount at checkout</li>
-          <li>⏰ Points never expire</li>
-        </ul>
-      </div>
-
-      <h2 style="margin-bottom:0.75rem">Transaction History</h2>
-      <div style="overflow-x:auto">
-        <table class="admin-table">
-          <thead>
-            <tr><th>Type</th><th>Points</th><th>Balance After</th><th>Note</th><th>Date</th></tr>
-          </thead>
-          <tbody id="loyalty-table">
-            <tr><td colspan="5" style="padding:1.5rem;color:var(--muted)">Loading…</td></tr>
-          </tbody>
-        </table>
-      </div>
-    </section>
 
     <!-- ── Notifications ──────────────────────────────────────────────────── -->
     <section id="tab-notifications" class="admin-view">
@@ -230,6 +228,7 @@
           <div class="admin-block">
             <h2>Account Info</h2>
             <div style="display:grid;gap:0.5rem">
+              <div class="metric"><span>Customer ID</span><strong id="prof-customer-id">—</strong></div>
               <div class="metric"><span>Username</span><strong id="prof-username">—</strong></div>
               <div class="metric"><span>Email</span><strong id="prof-email">—</strong></div>
               <div class="metric"><span>Member Since</span><strong id="prof-since">—</strong></div>
@@ -301,12 +300,13 @@
       <!-- Danger zone -->
       <div class="admin-block danger-zone" style="margin-top:1rem">
         <h2 style="color:#ff6b6b">⚠️ Danger Zone</h2>
-        <p style="color:var(--muted);font-size:0.9rem;margin-bottom:0.75rem">
-          Deleting your account is permanent and cannot be undone.
-        </p>
-        <button class="btn" style="background:#6b2737;color:#ffb3c1;border:1px solid #6b2737" onclick="confirmDeleteAccount()">
-          Delete My Account
-        </button>
+        <p style="color:var(--muted);font-size:0.9rem;margin-bottom:0.75rem">Deactivate to block sign-in while keeping your account, or permanently delete it.</p>
+        <div style="display:flex;gap:0.5rem;flex-wrap:wrap">
+          <button class="btn btn-dark" onclick="confirmDeactivateAccount()">Deactivate My Account</button>
+          <button class="btn" style="background:#6b2737;color:#ffb3c1;border:1px solid #6b2737" onclick="confirmDeleteAccount()">
+            Delete My Account
+          </button>
+        </div>
       </div>
     </section>
 

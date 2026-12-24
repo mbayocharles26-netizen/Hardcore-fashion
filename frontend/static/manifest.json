@@ -4,8 +4,8 @@
   "description": "Shop the latest fashion trends online.",
   "start_url": "/",
   "display": "standalone",
-  "background_color": "#0a0a0a",
-  "theme_color": "#ff4500",
+  "background_color": "#08090a",
+  "theme_color": "#c8cdd3",
   "orientation": "portrait-primary",
   "icons": [
     {

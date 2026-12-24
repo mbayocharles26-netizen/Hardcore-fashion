@@ -144,7 +144,6 @@ class TotalRevenueView(APIView):
         date_from = request.query_params.get('from')
         date_to   = request.query_params.get('to')
         category  = request.query_params.get('category')
-        vendor_id = request.query_params.get('vendor')
         if date_from:
             try:
                 qs = qs.filter(order_date__date__gte=date_from)
@@ -157,8 +156,6 @@ class TotalRevenueView(APIView):
                 pass
         if category:
             qs = qs.filter(items__product__category__slug=category)
-        if vendor_id:
-            qs = qs.filter(items__product__vendor_id=vendor_id)
         agg = qs.aggregate(
             total=Sum('total_price'),
             count=Count('id', distinct=True),
@@ -189,32 +186,6 @@ class RevenuePerUserView(APIView):
                 'email':    row['user__email']    or '',
                 'total':    float(row['total']  or 0),
                 'orders':   int(row['orders']   or 0),
-            }
-            for row in rows
-        ])
-
-
-class RevenuePerVendorView(APIView):
-    """Vendor earnings and commission breakdown."""
-    permission_classes = [IsPlatformAdmin]
-
-    def get(self, request):
-        from .models import VendorOrder
-        rows = (
-            VendorOrder.objects
-            .values('vendor__id', 'vendor__store_name', 'vendor__commission_rate')
-            .annotate(gross=Sum('subtotal'), net=Sum('vendor_earnings'), orders=Count('id'))
-            .order_by('-gross')
-        )
-        return Response([
-            {
-                'vendor_id':       row['vendor__id'],
-                'store_name':      row['vendor__store_name'] or 'Unknown',
-                'commission_rate': float(row['vendor__commission_rate'] or 0),
-                'gross':           float(row['gross']   or 0),
-                'net':             float(row['net']     or 0),
-                'commission':      float((row['gross'] or 0) - (row['net'] or 0)),
-                'orders':          int(row['orders']   or 0),
             }
             for row in rows
         ])

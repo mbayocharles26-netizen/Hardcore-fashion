@@ -1,0 +1,17 @@
+{
+  "services": {
+    "hardcore-fashion": {
+      "root": "backend",
+      "buildCommand": "pip install -r requirements.txt && python manage.py collectstatic --noinput --clear && python manage.py migrate --no-input && python manage.py seed_products"
+    }
+  },
+  "rewrites": [
+    {
+      "source": "/(.*)",
+      "destination": {
+        "type": "service",
+        "service": "hardcore-fashion"
+      }
+    }
+  ]
+}

@@ -4,18 +4,10 @@
 {% block content %}
 <div class="form-card">
   <h2>Create Account</h2>
+  <p style="color:var(--muted);margin:-0.5rem 0 1rem">We’ll create a unique username and customer ID for you after email verification.</p>
 
   <form id="register-form">
-    <div class="form-group"><label>Username</label><input type="text" id="username" required placeholder="your_username" /></div>
     <div class="form-group"><label>Email</label><input type="email" id="email" required placeholder="you@example.com" /></div>
-
-    <div class="form-group">
-      <label>Role</label>
-      <select id="role" required>
-        <option value="customer" selected>Customer</option>
-        <option value="vendor">Vendor</option>
-      </select>
-    </div>
 
     <div class="form-group">
       <label>Password</label>
@@ -59,6 +51,8 @@
       <button type="submit" id="request-otp-btn" class="btn btn-gold" style="width:100%" disabled>Create Account</button>
     </div>
   </form>
+
+  <div id="register-success" role="status" style="display:none;margin-top:1rem;padding:1rem;border:1px solid #56a873;color:#d5f5df;background:#102117;border-radius:6px"></div>
 
   <div class="form-footer">Already have an account? <a href="/login/">Login</a></div>
 </div>
@@ -105,9 +99,7 @@ document.querySelectorAll('.toggle-password').forEach(btn => {
 
 function getRegistrationPayload() {
   return {
-    username: document.getElementById('username').value,
     email: document.getElementById('email').value,
-    role: document.getElementById('role').value,
     password: pwInput.value,
     confirm_password: confirmPwInput.value,
   };
@@ -117,8 +109,8 @@ async function sendOtp(btn) {
   hidePwError();
   const payload = getRegistrationPayload();
 
-  if (!payload.username || !payload.email || !payload.password || !payload.confirm_password) {
-    setPwError('Fill in username, email, and password before requesting OTP.');
+  if (!payload.email || !payload.password || !payload.confirm_password) {
+    setPwError('Enter your email and password before requesting an OTP.');
     return;
   }
   if (payload.password !== payload.confirm_password) { setPwError('Passwords do not match.'); return; }
@@ -193,11 +185,14 @@ form.addEventListener('submit', async e => {
     });
 
     if (res.ok) {
-      const isVendor = payload.role === 'vendor';
-      showToast(isVendor
-        ? 'Vendor application created! An administrator must approve it before you can access the vendor panel.'
-        : 'Account created! Please log in.');
-      setTimeout(() => window.location.href = '/login/', 900);
+      const account = await res.json();
+      const customerId = `CUS-${String(account.customer_id || account.id).padStart(6, '0')}`;
+      const success = document.getElementById('register-success');
+      success.innerHTML = `<strong>Account created successfully.</strong><br>Your username: <strong>${esc(account.username)}</strong><br>Your customer ID: <strong>${esc(customerId)}</strong><br>Save these details. Taking you to login…`;
+      success.style.display = 'block';
+      form.querySelectorAll('input,button').forEach(control => { control.disabled = true; });
+      showToast('Account created! Your username and customer ID are shown on this page.');
+      setTimeout(() => window.location.href = '/login/', 5000);
       return;
     }
 

@@ -3,118 +3,13 @@ import json
 from unittest.mock import patch
 
 from django.contrib.auth.models import User
-from django.contrib import admin
-from django.contrib.admin.models import LogEntry
-from django.urls import reverse
 from django.utils import timezone
 from rest_framework import status
 from rest_framework.test import APITestCase
 
 from .models import (
-    AdminProfile, Cart, CartItem, Category, Order, OrderItem, Product, Shipment, Vendor,
-    VendorVerification,
+    AdminProfile, Cart, CartItem, Category, Order, OrderItem, Product, Shipment,
 )
-
-
-class VendorAccountStatusViewTests(APITestCase):
-    def test_customer_has_no_vendor_account(self):
-        user = User.objects.create_user(username='customer', password='StrongPass!1')
-        self.client.force_authenticate(user=user)
-
-        response = self.client.get('/api/vendor/status/')
-
-        self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertEqual(response.data, {'is_vendor': False, 'status': None})
-
-    def test_pending_vendor_status_is_visible_without_dashboard_access(self):
-        user = User.objects.create_user(username='vendor', password='StrongPass!1')
-        Vendor.objects.create(user=user, store_name='Vendor Store', status=Vendor.STATUS_PENDING)
-        self.client.force_authenticate(user=user)
-
-        response = self.client.get('/api/vendor/status/')
-
-        self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.assertEqual(response.data, {'is_vendor': True, 'status': Vendor.STATUS_PENDING})
-
-    def test_verify_vendor_proxy_is_registered_for_the_admin_sidebar(self):
-        self.assertIn(VendorVerification, admin.site._registry)
-
-
-class VendorVerificationAdminTests(APITestCase):
-    def setUp(self):
-        self.admin_user = User.objects.create_superuser(
-            username='admin', email='admin@example.com', password='StrongPass!1',
-        )
-        self.vendor_user = User.objects.create_user(
-            username='pending-vendor', email='vendor@example.com', password='StrongPass!1',
-        )
-        self.vendor = Vendor.objects.create(
-            user=self.vendor_user,
-            store_name='Pending Store',
-            status=Vendor.STATUS_PENDING,
-        )
-        self.client.force_login(self.admin_user)
-
-    def test_sidebar_review_queue_approves_vendor_and_writes_audit_log(self):
-        response = self.client.post(
-            reverse('admin:store_vendorverification_changelist'),
-            {'vendor_action': f'approve-{self.vendor.id}'},
-            follow=True,
-        )
-
-        self.assertEqual(response.status_code, status.HTTP_200_OK)
-        self.vendor.refresh_from_db()
-        self.vendor_user.refresh_from_db()
-        self.assertEqual(self.vendor.status, Vendor.STATUS_APPROVED)
-        self.assertTrue(self.vendor_user.is_active)
-        self.assertTrue(LogEntry.objects.filter(
-            user_id=self.admin_user.id,
-            object_id=str(self.vendor.id),
-        ).exists())
-
-
-class VendorVerificationDashboardApiTests(APITestCase):
-    def setUp(self):
-        self.admin_user = User.objects.create_user(username='platform-admin', password='StrongPass!1')
-        AdminProfile.objects.create(user=self.admin_user, role=AdminProfile.ROLE_SUPER_ADMIN)
-        self.vendor_user = User.objects.create_user(username='dashboard-vendor', password='StrongPass!1')
-        self.vendor = Vendor.objects.create(user=self.vendor_user, store_name='Dashboard Store')
-        self.client.force_authenticate(user=self.admin_user)
-
-    def test_dashboard_lists_and_approves_pending_vendor(self):
-        list_response = self.client.get('/api/admin/vendors/')
-        action_response = self.client.patch(
-            f'/api/admin/vendors/{self.vendor.id}/verification/',
-            {'action': 'approve'},
-            format='json',
-        )
-
-        self.assertEqual(list_response.status_code, status.HTTP_200_OK)
-        self.assertEqual(list_response.data[0]['store_name'], 'Dashboard Store')
-        self.assertEqual(action_response.status_code, status.HTTP_200_OK)
-        self.vendor.refresh_from_db()
-        self.assertEqual(self.vendor.status, Vendor.STATUS_APPROVED)
-        history_response = self.client.get('/api/admin/vendors/')
-        self.assertEqual(history_response.data[0]['status'], Vendor.STATUS_APPROVED)
-
-    def test_dashboard_can_reject_vendor_and_non_super_admin_is_denied(self):
-        action_response = self.client.patch(
-            f'/api/admin/vendors/{self.vendor.id}/verification/',
-            {'action': 'reject'},
-            format='json',
-        )
-
-        self.assertEqual(action_response.status_code, status.HTTP_200_OK)
-        self.vendor.refresh_from_db()
-        self.vendor_user.refresh_from_db()
-        self.assertEqual(self.vendor.status, Vendor.STATUS_REJECTED)
-        self.assertFalse(self.vendor_user.is_active)
-
-        manager = User.objects.create_user(username='product-manager', password='StrongPass!1')
-        AdminProfile.objects.create(user=manager, role=AdminProfile.ROLE_PRODUCT_MANAGER)
-        self.client.force_authenticate(user=manager)
-        denied_response = self.client.get('/api/admin/vendors/pending/')
-        self.assertEqual(denied_response.status_code, status.HTTP_403_FORBIDDEN)
 
 
 class ShipmentTrackingTests(APITestCase):

@@ -135,22 +135,16 @@ class PostgresRLSMiddleware:
 
         role = 'anonymous'
         user_id = 0
-        vendor_id = 0
-
         if request.user.is_authenticated:
             user_id = request.user.id
             if getattr(request.user, 'is_superuser', False) or getattr(request.user, 'admin_profile', None):
                 role = 'admin'
-            elif getattr(request.user, 'vendor_profile', None):
-                role = 'vendor'
-                vendor_id = request.user.vendor_profile.id
             else:
                 role = 'customer'
 
         with connection.cursor() as cursor:
             cursor.execute("SET \"app.current_user_id\" = %s", [user_id])
             cursor.execute("SET \"app.current_role\" = %s", [role])
-            cursor.execute("SET \"app.current_vendor_id\" = %s", [vendor_id])
 
     def _reset_rls_session(self):
         if connection.vendor != 'postgresql':
@@ -158,4 +152,3 @@ class PostgresRLSMiddleware:
         with connection.cursor() as cursor:
             cursor.execute("SET \"app.current_user_id\" = 0")
             cursor.execute("SET \"app.current_role\" = 'anonymous'")
-            cursor.execute("SET \"app.current_vendor_id\" = 0")

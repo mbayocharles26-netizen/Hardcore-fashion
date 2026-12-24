@@ -8,12 +8,21 @@
 <div class="detail-layout">
 
   <!-- Left: image -->
+  <div class="detail-gallery">
   <div class="detail-image-wrap">
     {% if product.image %}
-      <img src="{{ product.image.url }}" alt="{{ product.name }}" />
+      <img id="product-primary-image" src="{{ product.image.url }}" alt="{{ product.name }}" />
     {% else %}
       <div class="detail-image-placeholder">👕</div>
     {% endif %}
+  </div>
+
+  {% if product.image or product.gallery_images.exists %}
+  <div class="detail-gallery-thumbnails" aria-label="Product images">
+    {% if product.image %}<button type="button" class="active" onclick="setProductGalleryImage(this)"><img src="{{ product.image.url }}" alt="{{ product.name }} image 1" /></button>{% endif %}
+    {% for gallery_image in product.gallery_images.all %}<button type="button" onclick="setProductGalleryImage(this)"><img src="{{ gallery_image.image.url }}" alt="{{ product.name }} image {{ forloop.counter|add:1 }}" /></button>{% endfor %}
+  </div>
+  {% endif %}
   </div>
 
   <!-- Right: info -->
@@ -40,7 +49,7 @@
         <span style="color:#e63946">Out of Stock</span>
       {% elif product.stock <= 5 %}
         <span class="stock-dot low"></span>
-        <span style="color:#f4a261">Only {{ product.stock }} left — order soon</span>
+        <span style="color:#c8cdd3">Only {{ product.stock }} left — order soon</span>
       {% else %}
         <span class="stock-dot in"></span>
         <span style="color:#52b788">In Stock ({{ product.stock }} available)</span>
@@ -158,6 +167,14 @@ function handleAddToCart() {
     btn.textContent = 'Add to Cart';
     btn.disabled = false;
   }, 1200);
+}
+
+function setProductGalleryImage(button) {
+  const thumbnail = button.querySelector('img');
+  const primary = document.getElementById('product-primary-image');
+  if (!thumbnail || !primary) return;
+  primary.src = thumbnail.src;
+  document.querySelectorAll('.detail-gallery-thumbnails button').forEach(item => item.classList.toggle('active', item === button));
 }
 </script>
 {% endblock %}

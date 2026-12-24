@@ -1,4 +1,4 @@
-const CACHE_NAME = 'hardcore-fashion-v2';
+const CACHE_NAME = 'hardcore-fashion-v20';
 const OFFLINE_URL = '/offline/';
 
 const STATIC_ASSETS = [
@@ -42,8 +42,8 @@ self.addEventListener('fetch', event => {
   // Skip non-GET and cross-origin requests
   if (request.method !== 'GET' || url.origin !== location.origin) return;
 
-  // API: network-only
-  if (url.pathname.startsWith('/api/')) return;
+  // API and uploaded media: always use the server's current response.
+  if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/media/')) return;
 
   // Static assets: cache-first
   if (url.pathname.startsWith('/static/')) {

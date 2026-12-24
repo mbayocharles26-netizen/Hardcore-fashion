@@ -1,9 +1,4 @@
-import re
-
-from django.contrib.auth.models import User
 from rest_framework import serializers
-
-_USERNAME_RE = re.compile(r'^[\w.@+\-]+$')  # same chars Django allows, explicit
 
 
 class _StrongPasswordMixin:
@@ -27,16 +22,7 @@ class _StrongPasswordMixin:
 
 
 class RequestSignupOtpSerializer(_StrongPasswordMixin, serializers.Serializer):
-    ROLE_CHOICES = ['customer', 'vendor']
-
-    username = serializers.CharField(max_length=150, min_length=3)
     email = serializers.EmailField(max_length=254)
-
-    def validate_username(self, value):
-        if not _USERNAME_RE.match(value):
-            raise serializers.ValidationError('Username contains invalid characters.')
-        return value
-    role = serializers.ChoiceField(choices=ROLE_CHOICES, default='customer')
     password = serializers.CharField(write_only=True)
     confirm_password = serializers.CharField(write_only=True)
 
@@ -54,16 +40,7 @@ class RequestSignupOtpSerializer(_StrongPasswordMixin, serializers.Serializer):
 
 
 class VerifySignupOtpSerializer(_StrongPasswordMixin, serializers.Serializer):
-    ROLE_CHOICES = ['customer', 'vendor']
-
-    username = serializers.CharField(max_length=150, min_length=3)
     email = serializers.EmailField(max_length=254)
-
-    def validate_username(self, value):
-        if not _USERNAME_RE.match(value):
-            raise serializers.ValidationError('Username contains invalid characters.')
-        return value
-    role = serializers.ChoiceField(choices=ROLE_CHOICES, default='customer')
     password = serializers.CharField(write_only=True)
     confirm_password = serializers.CharField(write_only=True)
     otp = serializers.CharField(min_length=6, max_length=6)

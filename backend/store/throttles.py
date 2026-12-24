@@ -46,20 +46,3 @@ class OtpRateThrottle(AnonLoggingRateThrottle):
 
 class PaymentRateThrottle(UserLoggingRateThrottle):
     scope = 'payment'
-
-
-class VendorRateThrottle(LoggingRateThrottle):
-    scope = 'vendor'
-
-    def get_cache_key(self, request, view):
-        if not request.user or not request.user.is_authenticated:
-            return None
-
-        vendor = getattr(request.user, 'vendor_profile', None)
-        if vendor is None:
-            return None
-
-        return self.cache_format % {
-            'scope': self.scope,
-            'ident': f'vendor-{vendor.id}',
-        }
