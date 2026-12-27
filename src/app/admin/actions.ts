@@ -4,6 +4,7 @@ import { after } from 'next/server';
 import { sendOrderEmail } from '@/lib/email';
 import { isShoeSize, safeNext } from '@/lib/format';
 import { requireStaff } from '@/lib/session';
+import { adminClient } from '@/lib/supabase/server';
 import type { Banner, Order } from '@/lib/types';
 
 type Result = { error?: string; id?: number };
@@ -175,5 +176,33 @@ export async function deleteBanner(id: number): Promise<Result> {
   const { error } = await db.from('banners').delete().eq('id', id);
   if (error) return { error: 'The slide was not deleted.' };
   refreshStore();
+  return {};
+}
+
+const isUserId = (id: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(id);
+
+export async function setUserActive(userId: string, active: boolean): Promise<Result> {
+  const session = await requireStaff();
+  if (!isUserId(userId) || typeof active !== 'boolean') return { error: 'That user could not be updated.' };
+  if (userId === session.userId) return { error: 'You cannot deactivate your own account.' };
+  const { error } = await adminClient().auth.admin.updateUserById(userId, { ban_duration: active ? 'none' : '876000h' });
+  if (error) {
+    console.error('setUserActive:', error.message);
+    return { error: 'The account status was not changed.' };
+  }
+  revalidatePath('/admin/users');
+  return {};
+}
+
+export async function deleteUser(userId: string): Promise<Result> {
+  const session = await requireStaff();
+  if (!isUserId(userId)) return { error: 'That user could not be deleted.' };
+  if (userId === session.userId) return { error: 'You cannot delete your own account.' };
+  const { error } = await adminClient().auth.admin.deleteUser(userId);
+  if (error) {
+    console.error('deleteUser:', error.message);
+    return { error: 'The account was not deleted.' };
+  }
+  revalidatePath('/admin/users');
   return {};
 }

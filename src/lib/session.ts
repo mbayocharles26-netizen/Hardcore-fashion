@@ -12,7 +12,7 @@ export async function requireUser(next: string) {
 /** Staff pages. The database checks staff access again on every read and write. */
 export async function requireStaff() {
   const session = await requireUser('/admin');
-  const { data, error } = await session.db.from('staff').select('user_id').maybeSingle();
+  const { data, error } = await session.db.from('staff').select('user_id').eq('user_id', session.userId).maybeSingle();
   if (error) throw new Error(`Supabase: ${error.message}`);
   if (!data) redirect('/');
   return session;
