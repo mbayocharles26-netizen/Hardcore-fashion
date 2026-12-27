@@ -1,5 +1,97 @@
 const API = '/api';
 
+const CURRENCY_STORAGE_KEY = 'hf-preferred-currency';
+const currencyCodes = ['RWF', 'USD', 'LRD'];
+let selectedCurrency = currencyCodes.includes(localStorage.getItem(CURRENCY_STORAGE_KEY))
+  ? localStorage.getItem(CURRENCY_STORAGE_KEY) : 'RWF';
+let currencyRates = { usd_to_lrd: 160.99, usd_to_rwf: 1478.63 };
+const originalCurrencyText = new WeakMap();
+
+function formatCurrencyAmount(amount, currency = selectedCurrency) {
+  const locale = currency === 'USD' ? 'en-US' : currency === 'LRD' ? 'en-LR' : 'en-RW';
+  return new Intl.NumberFormat(locale, {
+    style: 'currency', currency, currencyDisplay: 'code',
+    minimumFractionDigits: currency === 'RWF' ? 0 : 2,
+    maximumFractionDigits: currency === 'RWF' ? 0 : 2,
+  }).format(Number(amount || 0));
+}
+
+function currencyValueFromRwf(amount, currency = selectedCurrency) {
+  const rwf = Number(amount || 0);
+  const usdToRwf = Number(currencyRates.usd_to_rwf) || 1478.63;
+  const usdToLrd = Number(currencyRates.usd_to_lrd) || 160.99;
+  return currency === 'USD' ? rwf / usdToRwf
+    : currency === 'LRD' ? (rwf / usdToRwf) * usdToLrd : rwf;
+}
+
+function formatCurrencyFromRwf(amount, currency = selectedCurrency) {
+  return formatCurrencyAmount(currencyValueFromRwf(amount, currency), currency);
+}
+
+function renderCurrencyTextNode(node) {
+  const parent = node.parentElement;
+  if (!parent || ['SCRIPT', 'STYLE', 'TEXTAREA', 'OPTION'].includes(parent.tagName)) return;
+  const current = node.nodeValue || '';
+  if (/RWF\s+[\d,]+(?:\.\d{1,2})?/i.test(current)) originalCurrencyText.set(node, current);
+  const baseText = originalCurrencyText.get(node);
+  if (!baseText) return;
+  const convertedText = baseText.replace(/RWF\s+([\d,]+(?:\.\d{1,2})?)/gi, (_match, rawAmount) => {
+    const amount = Number(rawAmount.replace(/,/g, ''));
+    return formatCurrencyFromRwf(amount);
+  });
+  if (current !== convertedText) node.nodeValue = convertedText;
+}
+
+function refreshCurrencyText(root = document) {
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  while (walker.nextNode()) renderCurrencyTextNode(walker.currentNode);
+}
+
+function setPreferredCurrency(currency, persistProfile = true) {
+  if (!currencyCodes.includes(currency)) return;
+  const changed = selectedCurrency !== currency;
+  selectedCurrency = currency;
+  localStorage.setItem(CURRENCY_STORAGE_KEY, currency);
+  document.querySelectorAll('#site-currency').forEach(select => { select.value = currency; });
+  refreshCurrencyText();
+  if (changed) window.dispatchEvent(new CustomEvent('currencychange', { detail: { currency, rates: currencyRates } }));
+  if (persistProfile && typeof isLoggedIn === 'function' && isLoggedIn()) {
+    apiFetch('/customer/profile/', {
+      method: 'PATCH',
+      body: JSON.stringify({ preferred_currency: currency }),
+    }).catch(() => {});
+  }
+}
+
+async function loadCurrencyRates() {
+  try {
+    const response = await fetch(`${API}/currency-rates/`);
+    if (!response.ok) return;
+    const rates = await response.json();
+    if (Number(rates.usd_to_lrd) > 0 && Number(rates.usd_to_rwf) > 0) {
+      currencyRates = rates;
+      refreshCurrencyText();
+      window.dispatchEvent(new CustomEvent('currencyratesupdated', { detail: rates }));
+    }
+  } catch (_) {}
+}
+
+document.querySelectorAll('#site-currency').forEach(select => {
+  select.value = selectedCurrency;
+  select.addEventListener('change', () => setPreferredCurrency(select.value));
+});
+refreshCurrencyText();
+loadCurrencyRates();
+new MutationObserver(records => {
+  records.forEach(record => {
+    if (record.type === 'characterData') renderCurrencyTextNode(record.target);
+    record.addedNodes?.forEach(node => {
+      if (node.nodeType === Node.TEXT_NODE) renderCurrencyTextNode(node);
+      else if (node.nodeType === Node.ELEMENT_NODE) refreshCurrencyText(node);
+    });
+  });
+}).observe(document.body, { childList: true, characterData: true, subtree: true });
+
 // ── XSS utilities (available globally to all pages) ──────────────────────────
 
 // esc(): encode plain text values injected into innerHTML template literals.
@@ -256,6 +348,38 @@ async function addToCart(productId, qty = 1) {
   else showToast('Could not add to cart.');
 }
 
+async function addToWishlist(productId, button = null) {
+  if (!getToken()) {
+    showToast('Log in to save products to your wishlist.');
+    return;
+  }
+  if (button) button.disabled = true;
+  try {
+    const res = await apiFetch('/customer/wishlist/', {
+      method: 'POST',
+      body: JSON.stringify({ product_id: productId }),
+    });
+    if (res.ok) {
+      showToast('Saved to your wishlist.');
+      if (button) {
+        button.textContent = '♥ Saved';
+        button.classList.add('is-saved');
+      }
+      return;
+    }
+    if (res.status === 401 || res.status === 403) {
+      showToast('Log in to save products to your wishlist.');
+    } else {
+      const data = await res.json().catch(() => ({}));
+      showToast(data.detail || 'Could not save this product.');
+    }
+  } catch {
+    showToast('Could not save this product. Please try again.');
+  } finally {
+    if (button) button.disabled = false;
+  }
+}
+
 // ── Remove from cart ──
 async function removeFromCart(itemId, rowEl) {
   const res = await apiFetch(`/cart/${itemId}/`, { method: 'DELETE' });
@@ -266,7 +390,10 @@ function updateCartTotal() {
   const prices = [...document.querySelectorAll('.item-subtotal')].map(el => parseFloat(el.dataset.value) || 0);
   const total = prices.reduce((a, b) => a + b, 0);
   const el = document.getElementById('cart-total');
-  if (el) el.textContent = `£${total.toFixed(2)}`;
+  if (el) {
+    el.textContent = `RWF ${total.toLocaleString('en-RW', { maximumFractionDigits: 0 })}`;
+    renderCurrencyTextNode(el.firstChild);
+  }
 }
 
 // ── Profile avatar (navbar) ──

@@ -9,7 +9,11 @@
   <div class="checkout-grid">
     <div class="checkout-form-card">
       <h2 style="margin-bottom:1rem;">Thank you, {{ order.customer_name }}!</h2>
-      <p class="muted" style="color:var(--muted); line-height:1.8;">Your Mobile Money payment reference was submitted. An admin will verify the payment and notify you when it is accepted.</p>
+      <p class="muted" style="color:var(--muted); line-height:1.8;">Your order and payment screenshot were submitted. An admin will verify your MTN Mobile Money payment and notify you when it is accepted.</p>
+      <div class="summary-card" style="margin-top:1rem;border:1px solid var(--gold)">
+        <div class="summary-row"><span>Pay to MTN MoMo</span><strong>+250 793 465 439</strong></div>
+        <div class="summary-row"><span>Amount</span><strong>{{ order.payment_currency }} {{ order.payment_amount|floatformat:2 }}</strong></div>
+      </div>
       <div class="summary-card" style="margin-top:1.5rem;">
         <div class="summary-row"><span><strong>Order ID</strong></span><strong>#{{ order.id }}</strong></div>
         <div class="summary-row"><span>Name</span><span>{{ order.customer_name }}</span></div>
@@ -110,9 +114,14 @@ async function loadConfirmation(attempt = 0) {
   const order = await response.json();
   document.getElementById('confirmation-order-id').textContent = `#${order.id}`;
   document.getElementById('confirmation-order-status').textContent = confirmationStatus(order.status);
-  document.getElementById('confirmation-order-total').textContent = `RWF ${Number(order.total_price || 0).toFixed(0)}`;
+  const orderCurrency = order.payment_currency || 'RWF';
+  const rateToRwf = Number(order.exchange_rate_to_rwf) || 1;
+  const formatPaid = amount => formatCurrencyAmount(Number(amount || 0) / rateToRwf, orderCurrency);
+  document.getElementById('confirmation-order-total').textContent = order.payment_amount != null
+    ? formatCurrencyAmount(order.payment_amount, orderCurrency)
+    : formatPaid(order.total_price);
   document.getElementById('confirmation-items').innerHTML = (order.items || []).map(item =>
-    `<tr><td>${esc(item.product_name)}</td><td>${esc(item.quantity)}</td><td>RWF ${Number(item.price || 0).toFixed(0)}</td></tr>`
+    `<tr><td>${esc(item.product_name)}</td><td>${esc(item.quantity)}</td><td>${formatPaid(item.price)}</td></tr>`
   ).join('');
   document.getElementById('confirmation-loading').style.display = 'none';
   document.getElementById('confirmation-details').style.display = 'block';

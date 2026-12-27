@@ -1,4 +1,5 @@
-from rest_framework import generics, permissions, status
+from rest_framework import generics, permissions, serializers, status
+from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.response import Response
 from rest_framework.views import APIView
 from django.contrib.auth.models import User
@@ -10,8 +11,9 @@ from django.utils import timezone
 from secrets import token_hex
 
 from .forms import CheckoutForm
-from .models import Category, Product, Order, OrderItem, Cart, CartItem, Shipment, OTPVerification, CustomerProfile
+from .models import Category, Product, Order, OrderItem, Cart, CartItem, Shipment, OTPVerification, CustomerProfile, CurrencyRate
 from .cart_service import get_cart
+from .currency import convert_rwf_amount
 from .otp import otp_hash
 from .serializers_auth import VerifySignupOtpSerializer
 
@@ -22,6 +24,19 @@ from .serializers import (
 )
 
 
+
+
+class CurrencyRatesView(APIView):
+    permission_classes = [permissions.AllowAny]
+
+    def get(self, request):
+        rates = CurrencyRate.current()
+        return Response({
+            'base_currency': 'RWF',
+            'usd_to_lrd': str(rates.usd_to_lrd),
+            'usd_to_rwf': str(rates.usd_to_rwf),
+            'updated_at': rates.updated_at,
+        })
 
 
 class RegisterView(generics.CreateAPIView):
@@ -240,6 +255,7 @@ class CartView(APIView):
 
 class CheckoutView(APIView):
     permission_classes = [permissions.IsAuthenticated]
+    parser_classes = [JSONParser, MultiPartParser, FormParser]
 
     def post(self, request):
         from django.db import transaction
@@ -251,12 +267,20 @@ class CheckoutView(APIView):
         customer_address = str(request.data.get('customer_address', '')).strip()
         payment_method = str(request.data.get('payment_method', '')).strip()
         payment_reference = str(request.data.get('payment_reference', '')).strip()
+        payment_currency = str(request.data.get('currency', 'RWF')).strip().upper()
+        payment_proof = request.FILES.get('payment_proof')
         if not customer_name or not customer_email or not customer_address:
             return Response({'error': 'Name, email, and delivery address are required.'}, status=status.HTTP_400_BAD_REQUEST)
         if payment_method != 'mobile_money':
             return Response({'error': 'Mobile Money is the available payment method.'}, status=status.HTTP_400_BAD_REQUEST)
-        if not payment_reference or len(payment_reference) > 128:
-            return Response({'error': 'Enter a valid Mobile Money transaction reference.'}, status=status.HTTP_400_BAD_REQUEST)
+        if len(payment_reference) > 128:
+            return Response({'error': 'Mobile Money transaction reference is too long.'}, status=status.HTTP_400_BAD_REQUEST)
+        if not payment_proof:
+            return Response({'error': 'Upload a screenshot of your MTN MoMo payment.'}, status=status.HTTP_400_BAD_REQUEST)
+        try:
+            serializers.ImageField().run_validation(payment_proof)
+        except serializers.ValidationError as exc:
+            return Response({'error': str(exc.detail[0])}, status=status.HTTP_400_BAD_REQUEST)
 
         cart = get_cart(request)
         items = cart.items.select_related('product').all()
@@ -269,6 +293,11 @@ class CheckoutView(APIView):
             if ci.product.stock < ci.quantity:
                 return Response({'error': f'Not enough stock for {ci.product.name}'}, status=status.HTTP_400_BAD_REQUEST)
             order_total += ci.product.price * ci.quantity
+
+        try:
+            payment_amount, exchange_rate = convert_rwf_amount(order_total, payment_currency)
+        except ValueError as exc:
+            return Response({'error': str(exc)}, status=status.HTTP_400_BAD_REQUEST)
 
         with transaction.atomic():
             # Create unified order
@@ -285,7 +314,11 @@ class CheckoutView(APIView):
                 },
                 payment_method='mobile_money',
                 flutterwave_transaction_id=payment_reference,
+                payment_proof=payment_proof,
                 total_price=order_total,
+                payment_currency=payment_currency,
+                payment_amount=payment_amount,
+                exchange_rate_to_rwf=exchange_rate,
             )
 
             for ci in items:

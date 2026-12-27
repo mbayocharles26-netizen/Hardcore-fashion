@@ -1,6 +1,9 @@
 // customer_dashboard.js — powers customer_dashboard.html
 
 const money = v => `RWF ${Number(v || 0).toLocaleString('en-RW', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}`;
+const orderMoney = order => order.payment_amount != null
+  ? formatCurrencyAmount(order.payment_amount, order.payment_currency || 'RWF')
+  : formatCurrencyFromRwf(order.total_price);
 
 function customerApiFetch(path, options = {}) {
   return apiFetch('/customer/' + path, options);
@@ -30,7 +33,7 @@ async function loadDashboardOverview() {
   if (grid) {
     grid.innerHTML = [
       `<div class="metric"><span>Total Orders</span><strong>${esc(d.total_orders)}</strong></div>`,
-      `<div class="metric"><span>Total Spent</span><strong style="color:var(--gold)">${money(d.total_spent)}</strong></div>`,
+      `<div class="metric"><span>Total Spent</span><strong style="color:var(--gold)">${formatCurrencyFromRwf(d.total_spent)}</strong></div>`,
       `<div class="metric"><span>Wishlist Items</span><strong>${esc(d.wishlist_count)}</strong></div>`,
       `<div class="metric"><span>Pending Orders</span><strong>${esc(d.pending_orders)}</strong></div>`,
     ].join('');
@@ -43,7 +46,7 @@ async function loadDashboardOverview() {
       ? d.recent_orders.map(o => `
           <div style="display:flex;justify-content:space-between;padding:0.5rem 0;border-bottom:1px solid rgba(255,255,255,0.07)">
             <span>#${Number(o.id)} — ${esc(o.status)}</span>
-            <span style="color:var(--gold)">${money(o.total_price)}</span>
+            <span style="color:var(--gold)">${orderMoney(o)}</span>
           </div>`).join('')
       : '<p style="color:var(--muted)">No orders yet.</p>';
   }
@@ -58,8 +61,8 @@ async function loadDashboardOverview() {
         data: {
           labels: d.spend_trend.map(r => r.label),
           datasets: [{
-            label: 'Spent (RWF)',
-            data: d.spend_trend.map(r => r.total),
+            label: `Spent (${selectedCurrency})`,
+            data: d.spend_trend.map(r => currencyValueFromRwf(r.total)),
             borderColor: '#c8cdd3',
             backgroundColor: 'rgba(200, 205, 211,0.12)',
             tension: 0.3,
@@ -223,13 +226,14 @@ async function loadOrders() {
           <strong>Order #${Number(o.id)}</strong>
           <span class="pill" style="margin-left:0.5rem;color:${statusColor}">${esc(o.status)}</span>
         </div>
-        <div style="color:var(--gold);font-weight:700">${money(o.total_price)}</div>
+        <div style="color:var(--gold);font-weight:700">${orderMoney(o)}</div>
       </div>
       <div style="color:var(--muted);font-size:0.85rem;margin-top:0.3rem">${esc(new Date(o.order_date).toLocaleDateString())}</div>
       ${paymentBanner}
       <div style="margin-top:0.5rem;display:flex;gap:0.5rem;flex-wrap:wrap">
         <button class="btn btn-dark" onclick="openOrderDetail(${Number(o.id)})">View Details</button>
-        <button class="btn btn-dark" onclick="downloadOrderInvoice(${Number(o.id)})">Invoice</button>
+        <button class="btn btn-dark" onclick="printOrderInvoice(${Number(o.id)})">Print PDF</button>
+        <button class="btn btn-dark" onclick="downloadOrderInvoice(${Number(o.id)})">Download PDF</button>
         <button class="btn btn-gold" onclick="buyOrderAgain(${Number(o.id)}, this)">Buy Again</button>
       </div>
     </div>`;
@@ -248,7 +252,7 @@ async function openOrderDetail(orderId) {
   body.innerHTML = `
     <div style="display:grid;gap:0.5rem;margin-bottom:1rem">
       <div class="metric"><span>Status</span><strong>${esc(o.status)}</strong></div>
-      <div class="metric"><span>Total</span><strong style="color:var(--gold)">${money(o.total_price)}</strong></div>
+      <div class="metric"><span>Total</span><strong style="color:var(--gold)">${orderMoney(o)}</strong></div>
       <div class="metric"><span>Date</span><strong>${esc(new Date(o.order_date).toLocaleString())}</strong></div>
       ${o.shipment ? `
         <div class="metric"><span>Tracking Code</span><strong style="color:var(--gold)">${esc(o.shipment.tracking_number)}</strong></div>
@@ -280,13 +284,28 @@ function closeOrderModal(e) {
 
 async function downloadOrderInvoice(orderId) {
   const res = await customerApiFetch(`orders/${orderId}/invoice/`);
-  if (!res.ok) { showToast('Invoice not available.'); return; }
+  if (!res.ok) { showToast('PDF receipt not available.'); return; }
   const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
-  a.href = URL.createObjectURL(blob);
-  a.download = `invoice-${orderId}.txt`;
+  a.href = url;
+  a.download = `receipt-${orderId}.pdf`;
   a.click();
-  URL.revokeObjectURL(a.href);
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
+async function printOrderInvoice(orderId) {
+  const receiptTab = window.open('about:blank', '_blank');
+  if (!receiptTab) { showToast('Allow pop-ups to open the printable PDF receipt.'); return; }
+  const res = await customerApiFetch(`orders/${orderId}/invoice/`);
+  if (!res.ok) {
+    receiptTab.close();
+    showToast('PDF receipt not available.');
+    return;
+  }
+  const url = URL.createObjectURL(await res.blob());
+  receiptTab.location.href = url;
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
 async function buyOrderAgain(orderId, button) {
@@ -361,18 +380,32 @@ async function loadCustomerRefunds() {
 
 // Populate eligible orders in the refund request form
 async function showRefundForm() {
-  document.getElementById('refund-form-wrap').style.display = '';
+  const wrap = document.getElementById('refund-form-wrap');
+  wrap.style.display = '';
   const sel = document.getElementById('refund-order-id');
-  if (sel.options.length > 1) return; // already populated
-  const res = await customerApiFetch('orders/?status=delivered');
-  if (!res.ok) return;
-  const orders = await res.json();
-  orders.forEach(o => {
+  sel.replaceChildren(new Option('Loading eligible orders…', ''));
+  sel.disabled = true;
+  try {
+    const res = await fetch('/api/refunds/eligible-orders/', {
+      headers: { Authorization: `Bearer ${getToken()}` },
+    });
+    if (!res.ok) throw new Error('Could not load eligible orders.');
+    const orders = await res.json();
+    sel.replaceChildren(new Option(
+      orders.length ? 'Select eligible order…' : 'No eligible orders available',
+      '',
+    ));
+    orders.forEach(o => {
     const opt = document.createElement('option');
     opt.value = o.id;
-    opt.textContent = `Order #${o.id} — ${money(o.total_price)}`;
+    opt.textContent = `Order #${o.id} — ${o.currency} ${Number(o.amount).toFixed(2)} (${o.status})`;
     sel.appendChild(opt);
-  });
+    });
+  } catch (error) {
+    sel.replaceChildren(new Option(error.message || 'Could not load eligible orders.', ''));
+  } finally {
+    sel.disabled = false;
+  }
 }
 
 function hideRefundForm() {
@@ -482,6 +515,9 @@ async function loadProfile() {
   const res = await customerApiFetch('profile/');
   if (!res.ok) return;
   const d = await res.json();
+  if (['RWF', 'USD', 'LRD'].includes(d.preferred_currency)) {
+    setPreferredCurrency(d.preferred_currency, false);
+  }
   document.getElementById('prof-customer-id').textContent = `CUS-${String(d.customer_id).padStart(6, '0')}`;
   document.getElementById('prof-username').textContent = d.username || '—';
   document.getElementById('prof-email').textContent    = d.email    || '—';
@@ -682,6 +718,11 @@ document.addEventListener('DOMContentLoaded', async () => {
   }
 
   if (panel) panel.style.display = '';
+  const refreshCurrencyChart = () => {
+    if (document.getElementById('tab-dashboard')?.classList.contains('active')) loadDashboardOverview();
+  };
+  window.addEventListener('currencychange', refreshCurrencyChart);
+  window.addEventListener('currencyratesupdated', refreshCurrencyChart);
 
   // Tab click handlers
   document.querySelectorAll('.admin-tab[data-tab]').forEach(btn => {

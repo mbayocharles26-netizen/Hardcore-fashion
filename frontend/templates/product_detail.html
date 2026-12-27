@@ -81,6 +81,7 @@
         {% if not product.in_stock %}disabled{% endif %}>
         {% if product.in_stock %}Add to Cart{% else %}Out of Stock{% endif %}
       </button>
+      <button class="btn btn-outline" type="button" onclick="addToWishlist({{ product.id }}, this)">♡ Save to Wishlist</button>
       <a href="/products/" class="btn btn-outline">← Back to Shop</a>
     </div>
 
@@ -110,6 +111,7 @@
         {% endif %}
         <div class="quick-add">
           <button class="btn btn-gold" style="flex:1;padding:0.5rem" onclick="addToCart({{ p.id }})" {% if not p.in_stock %}disabled{% endif %}>Quick Add</button>
+          <button class="btn btn-dark" type="button" style="padding:0.5rem 0.75rem" onclick="addToWishlist({{ p.id }}, this)">♡ Save</button>
         </div>
       </div>
       <a href="/products/{{ p.slug }}/" class="card-body" style="text-decoration:none;color:inherit">

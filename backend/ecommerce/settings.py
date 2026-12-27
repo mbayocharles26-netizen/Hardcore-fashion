@@ -177,6 +177,7 @@ OTP_HASH_SECRET = config('OTP_HASH_SECRET', default='dev-otp-secret-change-me', 
 FLUTTERWAVE_PUBLIC_KEY = config('FLUTTERWAVE_PUBLIC_KEY', default='', cast=str)
 FLUTTERWAVE_SECRET_KEY = config('FLUTTERWAVE_SECRET_KEY', default='', cast=str)
 FLUTTERWAVE_ENV = config('FLUTTERWAVE_ENV', default='test', cast=str)
+FLUTTERWAVE_WEBHOOK_SECRET = config('FLUTTERWAVE_WEBHOOK_SECRET', default='', cast=str)
 
 # ─────────────────────────────────────────────────────────────
 # Django Channels

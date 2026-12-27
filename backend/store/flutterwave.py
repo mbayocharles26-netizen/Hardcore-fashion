@@ -1,4 +1,3 @@
-import hashlib
 import hmac
 import json
 import requests
@@ -22,13 +21,13 @@ def flutterwave_pay_endpoint():
     return f'{flutterwave_base_url()}/v3/payments'
 
 
-def create_payment(reference: str, tx_ref: str, amount: str, customer: dict, redirect_url: str):
+def create_payment(reference: str, tx_ref: str, amount: str, currency: str, customer: dict, redirect_url: str):
     payload = {
         'tx_ref': reference,
         'amount': amount,
-        'currency': 'RWF',
+        'currency': currency,
         'redirect_url': redirect_url,
-        'payment_options': 'card,ussd',
+        'payment_options': 'card,ussd' if currency == 'RWF' else 'card',
         'customer': customer,
         'customizations': {
             'title': 'Hardcore Fashion Store',
@@ -46,12 +45,19 @@ def create_payment(reference: str, tx_ref: str, amount: str, customer: dict, red
     return resp.json()
 
 
+def verify_transaction(transaction_id: str):
+    resp = requests.get(
+        f'{flutterwave_base_url()}/v3/transactions/{transaction_id}/verify',
+        headers=flutterwave_headers(),
+        timeout=30,
+    )
+    resp.raise_for_status()
+    return resp.json()
+
+
 def verify_webhook_signature(raw_body: bytes, received_signature: str) -> bool:
-    secret = settings.FLUTTERWAVE_SECRET_KEY.encode('utf-8')
-    # Flutterwave webhook signature formats vary by product; many use X-Signature.
-    # We'll fall back to comparing against HMAC-SHA256 over raw body.
-    computed = hmac.new(secret, raw_body, hashlib.sha256).hexdigest()
-    if not received_signature:
+    secret = str(getattr(settings, 'FLUTTERWAVE_WEBHOOK_SECRET', '') or '')
+    if not secret or not received_signature:
         return False
-    return hmac.compare_digest(computed, received_signature)
+    return hmac.compare_digest(secret, str(received_signature))
 

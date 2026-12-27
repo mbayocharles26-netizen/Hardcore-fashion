@@ -1,23 +1,27 @@
 import csv
+import logging
+import mimetypes
 from datetime import timedelta
 from decimal import Decimal
 from django.db import transaction
 
 from django.contrib.auth.models import User
-from django.db.models import Count, F, Sum
+from django.db.models import Count, F, Q, Sum
 from django.db.models.functions import TruncDay, TruncMonth
 from django.http import HttpResponse
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import permissions, serializers, status
-from rest_framework.parsers import FormParser, MultiPartParser
+from rest_framework.parsers import FormParser, JSONParser, MultiPartParser
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from .models import AdminProfile, ArchiveMedia, Category, Order, OrderItem, Product, ProductImage, Shipment
+from .models import AdminProfile, ArchiveMedia, ArchiveMediaAsset, Category, CurrencyRate, Order, OrderItem, Product, ProductImage, Shipment
+from .invoice_pdf import build_invoice_pdf
 
 
 SALE_STATUSES = ('processing', 'shipped', 'delivered')
+logger = logging.getLogger(__name__)
 
 
 def _is_admin(user):
@@ -77,8 +81,8 @@ def _get_product_uploads(request):
     uploads = request.FILES.getlist('images')
     if not uploads and request.FILES.get('image'):
         uploads = [request.FILES['image']]
-    if len(uploads) > 3:
-        raise serializers.ValidationError({'images': 'Upload no more than three images per product.'})
+    if len(uploads) > 4:
+        raise serializers.ValidationError({'images': 'Upload no more than four images per product.'})
     image_field = serializers.ImageField()
     for upload in uploads:
         image_field.run_validation(upload)
@@ -109,12 +113,13 @@ class CategoryAdminSerializer(serializers.ModelSerializer):
 class ArchiveMediaAdminSerializer(serializers.ModelSerializer):
     image_url = serializers.SerializerMethodField()
     video_url = serializers.SerializerMethodField()
+    media_items = serializers.SerializerMethodField()
     media_type = serializers.ReadOnlyField()
 
     class Meta:
         model = ArchiveMedia
         fields = ['id', 'title', 'caption', 'image', 'video', 'image_url', 'video_url',
-                  'media_type', 'is_featured', 'is_active', 'created_at']
+                  'media_type', 'media_items', 'is_muted', 'is_featured', 'is_active', 'created_at']
         read_only_fields = ['id', 'image_url', 'video_url', 'media_type', 'created_at']
 
     def validate(self, attrs):
@@ -130,6 +135,24 @@ class ArchiveMediaAdminSerializer(serializers.ModelSerializer):
     def get_video_url(self, obj):
         return self._url(obj.video)
 
+    def get_media_items(self, obj):
+        media_items = []
+        if obj.image or obj.video:
+            media_items.append({
+                'media_type': obj.media_type,
+                'image_url': self._url(obj.image),
+                'video_url': self._url(obj.video),
+                'is_muted': obj.is_muted,
+            })
+        for asset in obj.assets.all():
+            media_items.append({
+                'media_type': asset.media_type,
+                'image_url': self._url(asset.image),
+                'video_url': self._url(asset.video),
+                'is_muted': obj.is_muted,
+            })
+        return media_items
+
     def _url(self, field):
         if not field:
             return ''
@@ -137,36 +160,109 @@ class ArchiveMediaAdminSerializer(serializers.ModelSerializer):
         return request.build_absolute_uri(field.url) if request else field.url
 
 
+def _archive_media_field(file):
+    content_type = file.content_type or mimetypes.guess_type(file.name)[0] or ''
+    return 'video' if content_type.startswith('video/') else 'image'
+
+
 class AdminArchiveMediaView(APIView):
     permission_classes = [IsPlatformAdmin]
     parser_classes = [MultiPartParser, FormParser]
 
     def get(self, request):
-        items = ArchiveMedia.objects.all()
+        items = ArchiveMedia.objects.prefetch_related('assets').all()
         return Response(ArchiveMediaAdminSerializer(items, many=True, context={'request': request}).data)
 
     def post(self, request):
-        serializer = ArchiveMediaAdminSerializer(data=request.data, context={'request': request})
+        files = request.FILES.getlist('media_files')
+        if not files:
+            files = [file for file in (request.FILES.get('image'), request.FILES.get('video')) if file]
+        if not files:
+            return Response({'media_files': 'Choose at least one image or video.'},
+                            status=status.HTTP_400_BAD_REQUEST)
+        if len(files) > 3:
+            return Response({'media_files': 'Upload no more than three photos or videos per post.'},
+                            status=status.HTTP_400_BAD_REQUEST)
+
+        common_fields = {
+            field: request.data[field]
+            for field in ('title', 'caption', 'is_muted', 'is_featured', 'is_active')
+            if field in request.data
+        }
+        first_field = _archive_media_field(files[0])
+        serializer = ArchiveMediaAdminSerializer(
+            data={**common_fields, first_field: files[0]}, context={'request': request}
+        )
         serializer.is_valid(raise_exception=True)
-        serializer.save()
-        return Response(serializer.data, status=status.HTTP_201_CREATED)
+        extra_media = []
+        for file in files[1:]:
+            media_field = _archive_media_field(file)
+            if media_field == 'image':
+                try:
+                    serializers.ImageField().run_validation(file)
+                except serializers.ValidationError as exc:
+                    return Response({'media_files': f'{file.name}: {exc.detail}'},
+                                    status=status.HTTP_400_BAD_REQUEST)
+            extra_media.append((media_field, file))
+
+        with transaction.atomic():
+            item = serializer.save()
+            for sort_order, (media_field, file) in enumerate(extra_media, start=1):
+                asset = ArchiveMediaAsset(archive=item, sort_order=sort_order, **{media_field: file})
+                asset.full_clean()
+                asset.save()
+        return Response(
+            ArchiveMediaAdminSerializer(item, context={'request': request}).data,
+            status=status.HTTP_201_CREATED,
+        )
 
 
 class AdminArchiveMediaDetailView(APIView):
     permission_classes = [IsPlatformAdmin]
-    parser_classes = [MultiPartParser, FormParser]
+    parser_classes = [JSONParser, MultiPartParser, FormParser]
 
     def patch(self, request, item_id):
         item = get_object_or_404(ArchiveMedia, pk=item_id)
+        files = request.FILES.getlist('media_files')
+        current_count = 1 + item.assets.count()
+        if current_count + len(files) > 3:
+            return Response({'media_files': 'Each archive post can contain no more than three photos or videos.'},
+                            status=status.HTTP_400_BAD_REQUEST)
+
+        new_assets = []
+        for file in files:
+            media_field = _archive_media_field(file)
+            if media_field == 'image':
+                try:
+                    serializers.ImageField().run_validation(file)
+                except serializers.ValidationError as exc:
+                    return Response({'media_files': f'{file.name}: {exc.detail}'},
+                                    status=status.HTTP_400_BAD_REQUEST)
+            new_assets.append((media_field, file))
+
         serializer = ArchiveMediaAdminSerializer(item, data=request.data, partial=True,
                                                  context={'request': request})
         serializer.is_valid(raise_exception=True)
-        serializer.save()
-        return Response(serializer.data)
+        with transaction.atomic():
+            item = serializer.save()
+            for sort_order, (media_field, file) in enumerate(new_assets, start=current_count):
+                asset = ArchiveMediaAsset(archive=item, sort_order=sort_order, **{media_field: file})
+                asset.full_clean()
+                asset.save()
+        return Response(ArchiveMediaAdminSerializer(item, context={'request': request}).data)
 
     def delete(self, request, item_id):
         item = get_object_or_404(ArchiveMedia, pk=item_id)
+        media_fields = [item.image, item.video]
+        for asset in item.assets.all():
+            media_fields.extend((asset.image, asset.video))
+        media_files = [field for field in media_fields if field and field.name]
         item.delete()
+        for media_file in media_files:
+            try:
+                media_file.storage.delete(media_file.name)
+            except Exception:
+                logger.exception('Could not remove archive media file %s', media_file.name)
         return Response(status=status.HTTP_204_NO_CONTENT)
 
 
@@ -192,29 +288,41 @@ class OrderAdminSerializer(serializers.ModelSerializer):
     item_count = serializers.IntegerField(read_only=True)
     shipment = AdminShipmentSerializer(read_only=True)
     payment_reference = serializers.CharField(source='flutterwave_transaction_id', read_only=True)
+    payment_proof_url = serializers.SerializerMethodField()
     customer_username = serializers.CharField(source='user.username', read_only=True, allow_null=True)
 
     class Meta:
         model = Order
         fields = [
             'id', 'customer_name', 'customer_email', 'customer_username', 'customer_phone',
-            'customer_address', 'status', 'total_price',
-            'payment_reference', 'order_date', 'item_count', 'shipment',
+            'customer_address', 'status', 'total_price', 'payment_currency', 'payment_amount',
+            'exchange_rate_to_rwf',
+            'payment_reference', 'payment_proof_url', 'order_date', 'item_count', 'shipment',
         ]
+
+    def get_payment_proof_url(self, obj):
+        try:
+            return obj.payment_proof.url if obj.payment_proof else ''
+        except ValueError:
+            return ''
 
 
 class CustomerAdminSerializer(serializers.ModelSerializer):
     customer_id = serializers.IntegerField(source='id', read_only=True)
     order_count = serializers.IntegerField(read_only=True)
     total_spent = serializers.DecimalField(max_digits=12, decimal_places=2, read_only=True)
+    spending_by_currency = serializers.SerializerMethodField()
     admin_role = serializers.SerializerMethodField()
 
     class Meta:
         model = User
         fields = [
             'id', 'customer_id', 'username', 'email', 'is_active', 'date_joined',
-            'order_count', 'total_spent', 'admin_role',
+            'order_count', 'total_spent', 'spending_by_currency', 'admin_role',
         ]
+
+    def get_spending_by_currency(self, obj):
+        return getattr(obj, 'spending_by_currency', [])
 
     def get_admin_role(self, obj):
         profile = getattr(obj, 'admin_profile', None)
@@ -404,20 +512,14 @@ class AdminInvoiceView(APIView):
     permission_classes = [IsPlatformAdmin]
 
     def get(self, request, order_id):
-        order = get_object_or_404(Order.objects.prefetch_related('items__product'), id=order_id)
-        lines = [
-            f'Invoice #{order.id}',
-            f'Customer: {order.customer_name} <{order.customer_email}>',
-            f'Status: {order.status}',
-            '',
-            'Items:',
-        ]
-        for item in order.items.all():
-            lines.append(f'- {item.product.name}: {item.quantity} x {item.price}')
-        lines.append('')
-        lines.append(f'Total: {order.total_price}')
-        response = HttpResponse('\n'.join(lines), content_type='text/plain')
-        response['Content-Disposition'] = f'attachment; filename=invoice-{order.id}.txt'
+        order = get_object_or_404(Order, id=order_id)
+        response = HttpResponse(
+            build_invoice_pdf(order, request.build_absolute_uri('/')),
+            content_type='application/pdf',
+        )
+        response['Content-Disposition'] = f'attachment; filename=invoice-{order.id}.pdf'
+        response['Cache-Control'] = 'private, no-store'
+        response['X-Content-Type-Options'] = 'nosniff'
         return response
 
 
@@ -425,15 +527,37 @@ class AdminCustomerListView(APIView):
     permission_classes = [IsPlatformAdmin]
 
     def get(self, request):
-        qs = User.objects.filter(
+        customers = list(User.objects.filter(
             is_staff=False,
             is_superuser=False,
             admin_profile__isnull=True,
         ).annotate(
             order_count=Count('orders'),
-            total_spent=Sum('orders__total_price'),
-        ).order_by('-date_joined')
-        return Response(CustomerAdminSerializer(qs, many=True).data)
+            total_spent=Sum(
+                'orders__total_price',
+                filter=Q(orders__payment_confirmed_at__isnull=False),
+            ),
+        ).order_by('-date_joined'))
+
+        spending = {}
+        customer_ids = [customer.id for customer in customers]
+        for order in Order.objects.filter(
+            user_id__in=customer_ids,
+            payment_confirmed_at__isnull=False,
+        ).values(
+            'user_id', 'payment_currency', 'payment_amount', 'total_price'
+        ):
+            currency = (order['payment_currency'] or 'RWF') if order['payment_amount'] is not None else 'RWF'
+            amount = order['payment_amount'] if order['payment_amount'] is not None else order['total_price']
+            currency_totals = spending.setdefault(order['user_id'], {})
+            currency_totals[currency] = currency_totals.get(currency, Decimal('0')) + (amount or Decimal('0'))
+
+        for customer in customers:
+            customer.spending_by_currency = [
+                {'currency': currency, 'amount': float(amount)}
+                for currency, amount in sorted(spending.get(customer.id, {}).items())
+            ]
+        return Response(CustomerAdminSerializer(customers, many=True).data)
 
 
 class AdminCustomerStatusView(APIView):
@@ -561,23 +685,60 @@ class AdminSettingsView(APIView):
         return Response(self._current())
 
 
+class AdminCurrencyRatesView(APIView):
+    permission_classes = [IsPlatformAdmin]
+
+    class RateSerializer(serializers.Serializer):
+        usd_to_lrd = serializers.DecimalField(
+            max_digits=12, decimal_places=4, min_value=Decimal('0.0001')
+        )
+        usd_to_rwf = serializers.DecimalField(
+            max_digits=12, decimal_places=4, min_value=Decimal('0.0001')
+        )
+
+    def get(self, request):
+        rates = CurrencyRate.current()
+        return Response({
+            'usd_to_lrd': str(rates.usd_to_lrd),
+            'usd_to_rwf': str(rates.usd_to_rwf),
+            'updated_at': rates.updated_at,
+        })
+
+    def patch(self, request):
+        profile = getattr(request.user, 'admin_profile', None)
+        if not profile or profile.role != AdminProfile.ROLE_SUPER_ADMIN:
+            return Response({'detail': 'Super admin only.'}, status=status.HTTP_403_FORBIDDEN)
+        serializer = self.RateSerializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        rates = CurrencyRate.current()
+        rates.usd_to_lrd = serializer.validated_data['usd_to_lrd']
+        rates.usd_to_rwf = serializer.validated_data['usd_to_rwf']
+        rates.save()
+        return self.get(request)
+
+
 class AdminTransactionsView(APIView):
     permission_classes = [IsPlatformAdmin]
 
     def get(self, request):
         qs = Order.objects.order_by('-order_date')
-        data = [
-            {
-                'order_id': o.id,
-                'customer_name': o.customer_name,
-                'customer_email': o.customer_email,
-                'payment_reference': o.flutterwave_transaction_id or '—',
-                'amount': float(o.total_price),
-                'status': o.status,
-                'date': o.order_date.strftime('%Y-%m-%d %H:%M'),
-            }
-            for o in qs
-        ]
+        data = []
+        for order in qs:
+            try:
+                proof_url = order.payment_proof.url if order.payment_proof else ''
+            except ValueError:
+                proof_url = ''
+            data.append({
+                'order_id': order.id,
+                'customer_name': order.customer_name,
+                'customer_email': order.customer_email,
+                'payment_reference': order.flutterwave_transaction_id or '—',
+                'payment_proof_url': proof_url,
+                'amount': float(order.payment_amount if order.payment_amount is not None else order.total_price),
+                'currency': order.payment_currency or 'RWF',
+                'status': order.status,
+                'date': order.order_date.strftime('%Y-%m-%d %H:%M'),
+            })
         return Response(data)
 
 
@@ -707,13 +868,36 @@ class AdminRefundActionView(APIView):
     def patch(self, request, refund_id):
         from .models import Refund
         refund = get_object_or_404(Refund, id=refund_id)
-        new_status = request.data.get('status')
-        valid = {s[0] for s in Refund.STATUS_CHOICES}
-        if new_status not in valid:
-            return Response({'detail': f'status must be one of {valid}.'}, status=status.HTTP_400_BAD_REQUEST)
-        refund.status     = new_status
-        refund.admin_note = request.data.get('admin_note', refund.admin_note)
-        refund.save(update_fields=['status', 'admin_note', 'updated_at'])
+        update_fields = []
+
+        if 'status' in request.data:
+            new_status = request.data.get('status')
+            valid = {choice[0] for choice in Refund.STATUS_CHOICES}
+            if new_status not in valid:
+                return Response(
+                    {'detail': f'status must be one of {sorted(valid)}.'},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            refund.status = new_status
+            update_fields.append('status')
+
+        if 'admin_note' in request.data:
+            admin_note = request.data.get('admin_note')
+            if not isinstance(admin_note, str):
+                return Response(
+                    {'detail': 'admin_note must be text.'},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+            refund.admin_note = admin_note.strip()
+            update_fields.append('admin_note')
+
+        if not update_fields:
+            return Response(
+                {'detail': 'Provide a status or admin_note to update.'},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        refund.save(update_fields=[*update_fields, 'updated_at'])
         return Response({'id': refund.id, 'status': refund.status, 'admin_note': refund.admin_note})
 
 

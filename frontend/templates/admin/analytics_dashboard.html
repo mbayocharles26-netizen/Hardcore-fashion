@@ -55,7 +55,7 @@
   fetch(`/api/analytics/dashboard-kpis/?days=${days}`)
     .then(r => r.json())
     .then(data => {
-      document.getElementById('kpiRevenue').textContent = '£' + (data.revenue_total ?? 0).toFixed(2);
+      document.getElementById('kpiRevenue').textContent = formatCurrencyFromRwf(data.revenue_total ?? 0);
 
       const viewsTotal = (data.product_views_by_day || []).reduce((s,x)=>s+(x.views||0),0);
       document.getElementById('kpiViews').textContent = viewsTotal;
@@ -68,8 +68,8 @@
         data: {
           labels: labelsOrders,
           datasets: [{
-            label: 'Revenue',
-            data: revenue,
+            label: `Revenue (${selectedCurrency})`,
+            data: revenue.map(currencyValueFromRwf),
             borderColor: '#c8cdd3',
             backgroundColor: 'rgba(200,205,211,0.15)',
             tension: 0.25,

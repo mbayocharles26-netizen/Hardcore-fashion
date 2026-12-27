@@ -35,6 +35,26 @@ class RefundSerializer(serializers.ModelSerializer):
 class RefundRequestView(APIView):
     permission_classes = [permissions.IsAuthenticated]
 
+    @staticmethod
+    def eligible_orders(user):
+        return Order.objects.filter(
+            user=user,
+            status__in=['processing', 'shipped', 'delivered', 'cancelled'],
+            payment_confirmed_at__isnull=False,
+        ).exclude(refunds__customer=user).order_by('-order_date')
+
+    def get(self, request):
+        orders = self.eligible_orders(request.user)
+        return Response([
+            {
+                'id': order.id,
+                'status': order.status,
+                'currency': order.payment_currency,
+                'amount': order.payment_amount if order.payment_amount is not None else order.total_price,
+            }
+            for order in orders
+        ])
+
     def post(self, request):
         order_id = request.data.get('order_id')
         reason   = (request.data.get('reason') or '').strip()
@@ -43,12 +63,9 @@ class RefundRequestView(APIView):
         if not order_id or not reason:
             return Response({'detail': 'order_id and reason are required.'}, status=status.HTTP_400_BAD_REQUEST)
 
-        order = Order.objects.filter(id=order_id, user=request.user, status__in=['delivered', 'cancelled']).first()
+        order = self.eligible_orders(request.user).filter(id=order_id).first()
         if not order:
             return Response({'detail': 'Order not eligible for refund.'}, status=status.HTTP_404_NOT_FOUND)
-
-        if Refund.objects.filter(order=order, customer=request.user).exists():
-            return Response({'detail': 'Refund already requested for this order.'}, status=status.HTTP_400_BAD_REQUEST)
 
         refund = Refund.objects.create(
             order=order, customer=request.user, reason=reason, notes=notes,

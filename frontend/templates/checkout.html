@@ -48,13 +48,17 @@
             <textarea id="customer_address" rows="3" required placeholder="123 Street, City, Postcode"></textarea>
           </div>
           <div class="form-group" style="padding:1rem;border:1px solid var(--border);border-radius:10px;background:var(--card-bg,#181a1c)">
-            <strong>Pay by Mobile Money</strong>
-            <p style="margin:.5rem 0;color:var(--muted)">Send the exact order total to <strong>+250 793 465 439</strong> on Mobile Money. Enter the payment transaction reference below so our admin can verify it.</p>
-            <label for="payment_reference">Mobile Money transaction reference</label>
-            <input type="text" id="payment_reference" maxlength="128" required placeholder="Reference from your payment confirmation" />
+            <strong>Pay with MTN Mobile Money</strong>
+            <p style="margin:.5rem 0;color:var(--muted)">Send the order total in RWF to this MTN MoMo number, then upload a screenshot of the successful payment. An admin will verify it before processing your order.</p>
+            <a href="tel:+250793465439" style="font-size:1.15rem;font-weight:700;color:var(--gold)">+250 793 465 439</a>
+          </div>
+          <div class="form-group">
+            <label for="payment-proof">Payment screenshot</label>
+            <input type="file" id="payment-proof" accept="image/*" required />
+            <small style="display:block;margin-top:.4rem;color:var(--muted)">Upload a clear screenshot showing your MTN MoMo payment.</small>
           </div>
           <button id="checkout-btn" type="button" class="btn btn-gold" style="width:100%;margin-top:1rem;padding:0.9rem">
-            Place Order — <span id="checkout-total">RWF 0</span>
+            I have paid — Place Order (<span id="checkout-total">RWF 0</span>)
           </button>
         </form>
       </div>
@@ -105,7 +109,7 @@
 
   const total = items.reduce((s, i) => s + parseFloat(i.subtotal), 0);
   const maxDays = items.reduce((m, i) => Math.max(m, i.shipping_days || 3), 1);
-  const fmt = v => `RWF ${parseFloat(v).toFixed(0)}`;
+  const fmt = v => formatCurrencyAmount(v, 'RWF');
 
   document.getElementById('checkout-items').innerHTML = items.map(i => `
     <tr>
@@ -118,6 +122,22 @@
   document.getElementById('checkout-total-summary').textContent = fmt(total);
   document.getElementById('checkout-delivery').textContent = maxDays + '–' + (maxDays + 2) + ' days';
   document.getElementById('checkout-body').style.display = 'block';
+  window.addEventListener('currencychange', () => {
+    document.querySelectorAll('#checkout-items tr').forEach((row, index) => {
+      const cell = row.querySelectorAll('td')[2];
+      if (cell) cell.textContent = fmt(items[index].subtotal);
+    });
+    document.getElementById('checkout-total').textContent = fmt(total);
+    document.getElementById('checkout-total-summary').textContent = fmt(total);
+  });
+  window.addEventListener('currencyratesupdated', () => {
+    document.querySelectorAll('#checkout-items tr').forEach((row, index) => {
+      const cell = row.querySelectorAll('td')[2];
+      if (cell) cell.textContent = fmt(items[index].subtotal);
+    });
+    document.getElementById('checkout-total').textContent = fmt(total);
+    document.getElementById('checkout-total-summary').textContent = fmt(total);
+  });
 
   document.getElementById('checkout-btn').addEventListener('click', async () => {
     const btn = document.getElementById('checkout-btn');
@@ -125,36 +145,32 @@
     const email = document.getElementById('customer_email').value.trim();
     const phone = document.getElementById('customer_phone').value.trim();
     const address = document.getElementById('customer_address').value.trim();
-    const paymentReference = document.getElementById('payment_reference').value.trim();
-
-    if (!name || !email || !address || !paymentReference) {
-      showToast('Enter your delivery details and Mobile Money payment reference.');
+    const paymentProof = document.getElementById('payment-proof').files[0];
+    if (!name || !email || !address || !paymentProof) {
+      showToast('Enter your name, email, delivery address, and payment screenshot.');
       return;
     }
 
     btn.textContent = 'Placing order…';
     btn.disabled = true;
 
-    const res = await apiFetch('/checkout/', {
-      method: 'POST',
-      body: JSON.stringify({
-        customer_name: name,
-        customer_email: email,
-        customer_phone: phone,
-        customer_address: address,
-        payment_method: 'mobile_money',
-        payment_reference: paymentReference,
-      }),
-    });
+    const checkoutData = new FormData();
+    checkoutData.append('customer_name', name);
+    checkoutData.append('customer_email', email);
+    checkoutData.append('customer_phone', phone);
+    checkoutData.append('customer_address', address);
+    checkoutData.append('payment_method', 'mobile_money');
+    checkoutData.append('currency', 'RWF');
+    checkoutData.append('payment_proof', paymentProof);
+    const res = await apiFetch('/checkout/', { method: 'POST', body: checkoutData });
 
     const payload = await res.json().catch(() => ({}));
     if (!res.ok) {
-      showToast(payload?.error || 'Could not place your order.');
-      btn.textContent = `Place Order — ${fmt(total)}`;
+      showToast(payload?.error || 'Could not place order.');
+      btn.innerHTML = `I have paid — Place Order (${fmt(total)})`;
       btn.disabled = false;
       return;
     }
-
     window.location.href = `/order/confirmation/${Number(payload.id)}/`;
   });
 })();

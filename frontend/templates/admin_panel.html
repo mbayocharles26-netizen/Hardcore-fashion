@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% load static %}
 {% block title %}Admin Panel - Hardcore Fashion Store{% endblock %}
-{% block extra_head %}<style>body > .navbar, body > footer { display: none !important; }</style><link rel="stylesheet" href="{% static 'css/admin_panel.css' %}" />{% endblock %}
+{% block extra_head %}<style>body > .navbar, body > footer { display: none !important; }</style><link rel="stylesheet" href="{% static 'css/admin_panel.css' %}?v=20261225-2" />{% endblock %}
 
 {% block content %}
 <div class="admin-shell">
@@ -56,6 +56,7 @@
         <div class="admin-block">
           <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:0.75rem">
             <h2 style="margin:0">Sales Trend</h2>
+            <select id="admin-revenue-currency" class="form-input" style="max-width:90px" aria-label="Sales trend currency"></select>
             <select id="trend-range" class="form-input" style="max-width:130px">
               <option value="weekly">Weekly</option>
               <option value="monthly">Monthly</option>
@@ -105,10 +106,16 @@
         <input id="product-price" type="number" step="0.01" min="0" placeholder="Price" required />
         <input id="product-stock" type="number" min="0" placeholder="Stock" required />
         <input id="product-shipping-days" type="number" min="1" max="90" placeholder="Ships in (days)" title="Estimated days to ship" required />
-        <label class="product-gallery-upload">Product images (1–3)
-          <input id="product-images" type="file" accept="image/*" multiple />
-          <small>On edit, selecting new files replaces the current gallery.</small>
-        </label>
+        <div class="product-gallery-upload">
+          <strong>Product images (choose 1–4)</strong>
+          <div class="product-image-upload-grid">
+            <label>Image 1<input class="product-image-input" id="product-image-1" type="file" accept="image/*" /></label>
+            <label>Image 2<input class="product-image-input" id="product-image-2" type="file" accept="image/*" /></label>
+            <label>Image 3<input class="product-image-input" id="product-image-3" type="file" accept="image/*" /></label>
+            <label>Image 4<input class="product-image-input" id="product-image-4" type="file" accept="image/*" /></label>
+          </div>
+          <small>On edit, choosing new pictures replaces the current gallery.</small>
+        </div>
         <div id="product-images-current" class="admin-product-image-preview"></div>
         <textarea id="product-description" placeholder="Description" required></textarea>
         <label class="checkline"><input id="product-featured" type="checkbox" /> Featured</label>
@@ -136,13 +143,14 @@
         <h2>Post an archive item</h2>
         <form id="archive-form" class="admin-form" enctype="multipart/form-data">
           <input id="archive-title" name="title" placeholder="Title" maxlength="160" required />
-          <input id="archive-media" name="media" type="file" accept="image/*,video/*" required />
+          <input id="archive-media" name="media_files" type="file" accept="image/*,video/*" multiple required />
           <textarea id="archive-caption" name="caption" placeholder="Caption (optional)"></textarea>
+          <label class="checkline"><input id="archive-muted" name="is_muted" type="checkbox" checked /> Mute video on Archives page</label>
           <label class="checkline"><input id="archive-featured" name="is_featured" type="checkbox" /> Feature on landing page slideshow</label>
           <label class="checkline"><input id="archive-active" name="is_active" type="checkbox" checked /> Show on Archives page</label>
           <button class="btn btn-gold" type="submit">Post to Archives</button>
         </form>
-        <p class="muted">Upload one picture or video. Featured items rotate through the homepage slideshow.</p>
+        <p class="muted">Select two or three pictures and videos to publish them together as one archive post. Featured posts use the first file in the homepage slideshow, where videos are always muted.</p>
       </div>
       <div id="archive-items" class="archive-admin-grid"><p class="muted">Loading archive items…</p></div>
     </section>
@@ -152,7 +160,7 @@
         <h1>Order Management</h1>
         <input id="order-search" class="form-input" type="search" style="max-width:320px" placeholder="Search by order ID, email, or username" oninput="filterOrders()" aria-label="Search orders by ID, email, or username" />
       </div>
-      <div class="table-wrap"><table><thead><tr><th>ID</th><th>Customer</th><th>Total</th><th>Status</th><th>Mobile Money Reference</th><th>Shipment</th><th>Actions</th></tr></thead><tbody id="orders-table"></tbody></table></div>
+      <div class="table-wrap"><table><thead><tr><th>ID</th><th>Customer</th><th>Total</th><th>Status</th><th>Mobile Money Reference</th><th>Payment Screenshot</th><th>Shipment</th><th>Actions</th></tr></thead><tbody id="orders-table"></tbody></table></div>
     </section>
 
     <section id="tab-shipments" class="admin-view">
@@ -227,7 +235,7 @@
 
     <section id="tab-transactions" class="admin-view">
       <div class="admin-heading"><h1>Payment &amp; Transactions</h1></div>
-      <div class="table-wrap"><table><thead><tr><th>Order</th><th>Customer</th><th>Mobile Money Reference</th><th>Amount</th><th>Status</th><th>Date</th><th>Actions</th></tr></thead><tbody id="transactions-table"></tbody></table></div>
+      <div class="table-wrap"><table><thead><tr><th>Order</th><th>Customer</th><th>Mobile Money Reference</th><th>Amount</th><th>Payment Screenshot</th><th>Status</th><th>Date</th><th>Actions</th></tr></thead><tbody id="transactions-table"></tbody></table></div>
     </section>
 
     <section id="tab-settings" class="admin-view">
@@ -247,6 +255,17 @@
             </div>
           </div>
         </div>
+      </div>
+      <div class="admin-block" style="margin-bottom:1rem">
+        <div class="admin-heading" style="margin-bottom:.75rem">
+          <div><h2>Store Currency Rates</h2><p style="color:var(--muted);margin:.35rem 0 0">Set the conversion used for storefront prices and checkout.</p></div>
+          <button class="btn btn-gold" id="currency-rates-save" type="button" onclick="saveCurrencyRates()">Save Rates</button>
+        </div>
+        <div class="admin-grid two">
+          <label class="setting-label">1 USD in LRD<input id="currency-usd-lrd" class="setting-input" type="number" min="0.0001" step="0.0001" value="160.99" oninput="updateCurrencyRatePreview()" /></label>
+          <label class="setting-label">1 USD in RWF<input id="currency-usd-rwf" class="setting-input" type="number" min="0.0001" step="0.0001" value="1478.63" oninput="updateCurrencyRatePreview()" /></label>
+        </div>
+        <small id="currency-rwf-lrd-preview" style="display:block;color:var(--muted);margin-top:.65rem">The RWF to LRD rate is calculated from these two values.</small>
       </div>
       <div class="admin-grid two" id="settings-grid"></div>
     </section>
@@ -295,5 +314,5 @@
 
 {% block extra_js %}
 <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
-<script src="{% static 'js/admin_panel.js' %}?v=20261224-2"></script>
+<script src="{% static 'js/admin_panel.js' %}?v=20261225-14"></script>
 {% endblock %}

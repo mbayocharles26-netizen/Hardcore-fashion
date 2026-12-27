@@ -12,11 +12,29 @@
   <div class="archives-grid">
     {% for item in archive_items %}
     <article class="archive-card">
-      <div class="archive-card-media">
-        {% if item.video %}
-        <video src="{{ item.video.url }}" controls preload="metadata" playsinline aria-label="{{ item.title }}"></video>
-        {% else %}
-        <img src="{{ item.image.url }}" alt="{{ item.title }}" loading="lazy" />
+      <div class="archive-card-media" data-archive-gallery>
+        <div class="archive-gallery-slide">
+          {% if item.video %}
+          <video src="{{ item.video.url }}" controls preload="metadata" playsinline data-admin-muted="{{ item.is_muted|yesno:'true,false' }}" {% if item.is_muted %}muted{% endif %} aria-label="{{ item.title }}"></video>
+          {% else %}
+          <img src="{{ item.image.url }}" alt="{{ item.title }}" loading="lazy" />
+          {% endif %}
+        </div>
+        {% for asset in item.assets.all %}
+        <div class="archive-gallery-slide" hidden>
+          {% if asset.video %}
+          <video src="{{ asset.video.url }}" controls preload="metadata" playsinline data-admin-muted="{{ item.is_muted|yesno:'true,false' }}" {% if item.is_muted %}muted{% endif %} aria-label="{{ item.title }}"></video>
+          {% else %}
+          <img src="{{ asset.image.url }}" alt="{{ item.title }}" loading="lazy" />
+          {% endif %}
+        </div>
+        {% endfor %}
+        {% if item.assets.count %}
+        <div class="archive-gallery-controls" aria-label="Post media controls">
+          <button type="button" data-gallery-prev aria-label="Previous photo or video">‹</button>
+          <span data-gallery-count>1 / {{ item.assets.count|add:1 }}</span>
+          <button type="button" data-gallery-next aria-label="Next photo or video">›</button>
+        </div>
         {% endif %}
       </div>
       <div class="archive-card-copy">
@@ -30,4 +48,34 @@
   <div class="archives-empty"><h2>New memories are on the way.</h2><p>Check back soon for the latest from our archive.</p></div>
   {% endif %}
 </section>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+document.querySelectorAll('[data-archive-gallery]').forEach(gallery => {
+  const slides = [...gallery.querySelectorAll('.archive-gallery-slide')];
+  if (slides.length < 2) return;
+  let current = 0;
+  const count = gallery.querySelector('[data-gallery-count]');
+  const show = next => {
+    slides[current].querySelector('video')?.pause();
+    current = (next + slides.length) % slides.length;
+    slides.forEach((slide, index) => { slide.hidden = index !== current; });
+    if (count) count.textContent = `${current + 1} / ${slides.length}`;
+  };
+  gallery.querySelector('[data-gallery-prev]')?.addEventListener('click', () => show(current - 1));
+  gallery.querySelector('[data-gallery-next]')?.addEventListener('click', () => show(current + 1));
+});
+
+document.querySelectorAll('.archive-card-media video[data-admin-muted="true"]').forEach(video => {
+  const keepMuted = () => {
+    video.defaultMuted = true;
+    video.muted = true;
+    video.volume = 0;
+  };
+  keepMuted();
+  video.addEventListener('play', keepMuted);
+  video.addEventListener('volumechange', keepMuted);
+});
+</script>
 {% endblock %}

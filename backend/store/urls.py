@@ -4,6 +4,7 @@ from . import views
 from . import admin_api
 from . import customer_api
 from .views import AuthMeView
+from .flutterwave_views import flutterwave_initialize, flutterwave_webhook
 from .recommendations import ProductRecommendationsView
 from .auth_views import RequestForgotPasswordOtpView, RequestSignupOtpView, VerifyForgotPasswordOtpView
 from .analytics_dashboard_view import analytics_dashboard
@@ -13,7 +14,7 @@ from .analytics_api_views import (
     TotalRevenueView, RevenuePerUserView,
 )
 from .refund_api import (
-    RefundAdminActionView,
+    RefundAdminActionView, RefundRequestView,
     RefundListView, RefundReportsView,
 )
 from .admin_api import (
@@ -22,6 +23,9 @@ from .admin_api import (
 
 
 urlpatterns = [
+    path('currency-rates/', views.CurrencyRatesView.as_view(), name='api-currency-rates'),
+    path('flutterwave/initialize/', flutterwave_initialize, name='api-flutterwave-initialize'),
+    path('flutterwave/webhook/', flutterwave_webhook, name='api-flutterwave-webhook'),
     # ── Auth ──────────────────────────────────────────────────────────────────
     path('auth/me/', AuthMeView.as_view(), name='api-auth-me'),
     path('register/', views.RegisterView.as_view(), name='api-register'),
@@ -77,6 +81,7 @@ urlpatterns = [
     path('admin/inventory/import/', admin_api.AdminInventoryImportView.as_view(), name='api-admin-inventory-import'),
     path('admin/reports/', admin_api.AdminReportsView.as_view(), name='api-admin-reports'),
     path('admin/settings/', admin_api.AdminSettingsView.as_view(), name='api-admin-settings'),
+    path('admin/currency-rates/', admin_api.AdminCurrencyRatesView.as_view(), name='api-admin-currency-rates'),
     path('admin/transactions/', admin_api.AdminTransactionsView.as_view(), name='api-admin-transactions'),
     path('admin/transactions/<int:order_id>/action/', admin_api.AdminTransactionActionView.as_view(), name='api-admin-transaction-action'),
 
@@ -100,6 +105,8 @@ urlpatterns = [
     path('customer/reviews/<int:review_id>/', customer_api.CustomerReviewDetailView.as_view(), name='api-customer-review-detail'),
 
     # ── Refunds ───────────────────────────────────────────────────────────────────
+    path('refunds/request/',                   RefundRequestView.as_view(),          name='api-refund-request'),
+    path('refunds/eligible-orders/',           RefundRequestView.as_view(),          name='api-refund-eligible-orders'),
     path('refunds/list/',                     RefundListView.as_view(),              name='api-refund-list'),
     path('refunds/admin-action/<int:refund_id>/',  RefundAdminActionView.as_view(),  name='api-refund-admin-action'),
     path('refunds/reports/',                  RefundReportsView.as_view(),           name='api-refund-reports'),

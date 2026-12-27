@@ -1,4 +1,4 @@
-const CACHE_NAME = 'hardcore-fashion-v20';
+const CACHE_NAME = 'hardcore-fashion-v34';
 const OFFLINE_URL = '/offline/';
 
 const STATIC_ASSETS = [

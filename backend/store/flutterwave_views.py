@@ -1,18 +1,21 @@
 import json
+from decimal import Decimal
 
 from django.http import HttpResponse
 from django.urls import reverse
 from django.views.decorators.csrf import csrf_exempt
 from django.utils.crypto import get_random_string
+from django.utils import timezone
 from rest_framework.decorators import api_view, permission_classes, throttle_classes
 from rest_framework.permissions import AllowAny, IsAuthenticated
 from rest_framework.response import Response
 
 from .models import Cart, Order, OrderItem, Shipment
 from .serializers import OrderSerializer
-from .flutterwave import create_payment, verify_webhook_signature
+from .flutterwave import create_payment, verify_transaction, verify_webhook_signature
 from .throttles import PaymentRateThrottle
 from .email_service import send_tracking_email
+from .currency import convert_rwf_amount
 
 
 @api_view(['POST'])
@@ -31,6 +34,14 @@ def flutterwave_initialize(request):
         'phone_number': body.get('customer_phone', ''),
     }
 
+    payment_currency = str(body.get('currency', 'RWF')).strip().upper()
+    try:
+        payment_amount, exchange_rate = convert_rwf_amount(
+            sum(i.product.price * i.quantity for i in items), payment_currency
+        )
+    except ValueError as exc:
+        return Response({'error': str(exc)}, status=400)
+
     total = sum(i.product.price * i.quantity for i in items)
     order = Order.objects.create(
         user=request.user,
@@ -39,6 +50,9 @@ def flutterwave_initialize(request):
         customer_phone=customer.get('phone_number', '') or '',
         customer_address=body.get('customer_address', ''),
         total_price=total,
+        payment_currency=payment_currency,
+        payment_amount=payment_amount,
+        exchange_rate_to_rwf=exchange_rate,
         payment_method='flutterwave',
         status='pending',
     )
@@ -51,8 +65,6 @@ def flutterwave_initialize(request):
             price=it.product.price,
         )
 
-    cart.items.all().delete()
-
     reference = f'order_{order.id}_{get_random_string(6).lower()}'
     tx_ref = reference
 
@@ -63,13 +75,23 @@ def flutterwave_initialize(request):
     payment_payload = create_payment(
         reference=reference,
         tx_ref=tx_ref,
-        amount=str(total),
+        amount=str(payment_amount),
+        currency=payment_currency,
         customer=customer,
         redirect_url=redirect_url,
     )
 
     link = payment_payload.get('data', {}).get('link')
-    return Response({'order': OrderSerializer(order).data, 'payment_link': link, 'tx_ref': tx_ref})
+    if not link:
+        return Response({'error': 'Flutterwave did not return a payment link.'}, status=502)
+    cart.items.all().delete()
+    return Response({
+        'order': OrderSerializer(order).data,
+        'payment_link': link,
+        'tx_ref': tx_ref,
+        'payment_currency': payment_currency,
+        'payment_amount': str(payment_amount),
+    })
 
 
 @csrf_exempt
@@ -79,6 +101,7 @@ def flutterwave_webhook(request):
     raw = request.body
 
     received_signature = (
+        request.META.get('HTTP_VERIF_HASH') or
         request.META.get('HTTP_X_SIGNATURE') or
         request.META.get('HTTP_X_FLW_SIGNATURE') or ''
     )
@@ -111,9 +134,35 @@ def flutterwave_webhook(request):
         return HttpResponse('order not found', status=200)
 
     if status in ['successful', 'paid']:
+        transaction_id = data.get('transaction_id')
+        try:
+            verification = verify_transaction(transaction_id)
+            verified = verification.get('data') or {}
+            verified_amount = Decimal(str(verified.get('amount', '0'))).quantize(Decimal('0.01'))
+            expected_amount = Decimal(str(order.payment_amount or order.total_price)).quantize(Decimal('0.01'))
+        except Exception:
+            return HttpResponse('payment verification unavailable', status=503)
+
+        if (
+            verification.get('status') != 'success'
+            or str(verified.get('status', '')).lower() != 'successful'
+            or str(verified.get('tx_ref', '')) != tx_ref
+            or str(verified.get('currency', '')).upper() != order.payment_currency
+            or verified_amount != expected_amount
+        ):
+            return HttpResponse('payment verification mismatch', status=400)
+
         order.status = 'processing'
-        order.flutterwave_transaction_id = data.get('transaction_id') or ''
-        order.save(update_fields=['status', 'flutterwave_transaction_id'])
+        order.flutterwave_transaction_id = str(transaction_id or '')
+        newly_confirmed = order.payment_confirmed_at is None
+        if newly_confirmed:
+            from django.conf import settings
+            order.payment_confirmed_at = timezone.now()
+            order.payment_confirmed_by_email = settings.DEFAULT_FROM_EMAIL or ''
+        order.save(update_fields=[
+            'status', 'flutterwave_transaction_id', 'payment_confirmed_at',
+            'payment_confirmed_by_email',
+        ])
         shipment, created = Shipment.objects.get_or_create(order=order)
         if created and order.customer_email:
             track_url = request.build_absolute_uri(
@@ -126,5 +175,9 @@ def flutterwave_webhook(request):
                 tracking_number=shipment.tracking_number,
                 track_url=track_url,
             )
+        if newly_confirmed and order.customer_email:
+            from django.conf import settings
+            from .email_service import send_payment_receipt_email
+            send_payment_receipt_email(order, settings.DEFAULT_FROM_EMAIL or '')
 
     return HttpResponse('ok', status=200)

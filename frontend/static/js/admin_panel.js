@@ -7,6 +7,32 @@ const adminState = {
 
 // esc() and safeHTML() are defined globally in main.js
 const money = value => `RWF ${Number(value || 0).toLocaleString('en-RW', { minimumFractionDigits: 0, maximumFractionDigits: 0 })}`;
+const ADMIN_REVENUE_CURRENCY_KEY = 'hf-admin-revenue-currency';
+function adminRevenueCurrency() {
+  const saved = localStorage.getItem(ADMIN_REVENUE_CURRENCY_KEY);
+  return currencyCodes.includes(saved) ? saved : selectedCurrency;
+}
+
+function revenueMetric(value) {
+  const currency = adminRevenueCurrency();
+  return `<div class="metric"><span>Revenue (30d)</span><strong id="admin-revenue-value">${esc(formatCurrencyFromRwf(value, currency))}</strong></div>`;
+}
+
+function renderAdminRevenueCurrencyOptions() {
+  const select = document.getElementById('admin-revenue-currency');
+  if (!select) return;
+  select.innerHTML = currencyCodes.map(code =>
+    `<option value="${code}" ${code === adminRevenueCurrency() ? 'selected' : ''}>${code}</option>`
+  ).join('');
+}
+
+const orderMoney = order => order.payment_amount != null
+  ? formatCurrencyAmount(order.payment_amount, order.payment_currency || 'RWF')
+  : formatCurrencyFromRwf(order.total_price);
+const customerSpendingText = customer => (customer.spending_by_currency || []).map(({ currency, amount }) => {
+  try { return formatCurrencyAmount(amount, currency); }
+  catch { return `${currency} ${Number(amount || 0).toFixed(2)}`; }
+}).join(' · ') || '—';
 
 async function adminFetch(path, options = {}) {
   const res = await apiFetch(`/admin/${path}`, options);
@@ -19,6 +45,16 @@ async function adminFetch(path, options = {}) {
     catch { return {}; }
   };
   return res;
+}
+
+function readableApiError(payload, fallback) {
+  if (!payload || typeof payload !== 'object') return fallback;
+  const messages = Object.entries(payload).map(([field, value]) => {
+    const text = Array.isArray(value) ? value.join(', ')
+      : typeof value === 'string' ? value : JSON.stringify(value);
+    return field === 'detail' || field === 'error' ? text : `${field}: ${text}`;
+  }).filter(Boolean);
+  return messages.join(' · ') || fallback;
 }
 
 // ── Role gating ──
@@ -154,7 +190,7 @@ async function loadDashboard() {
     const data = await dashRes.json();
     const m = data.metrics || {};
     metricGrid.innerHTML = [
-      metric('Revenue (30d)',    money(m.revenue)),
+      revenueMetric(m.revenue),
       metric('Total Orders',     m.orders),
       metric('Pending Orders',   m.pending_orders),
       metric('Customers',        m.customers),
@@ -166,12 +202,13 @@ async function loadDashboard() {
   // ── Sales trend chart ──
   if (trendRes.ok) {
     const t = await trendRes.json();
+    const revenueCurrency = adminRevenueCurrency();
     _mkChart('trend-canvas', {
       type: 'line',
       data: {
         labels: t.labels,
         datasets: [
-          { label: 'Revenue (RWF)', data: t.revenue, borderColor: '#c8cdd3', backgroundColor: 'rgba(200, 205, 211,0.12)', tension: 0.3, fill: true, yAxisID: 'y' },
+          { label: `Revenue (${revenueCurrency})`, data: t.revenue.map(value => currencyValueFromRwf(value, revenueCurrency)), borderColor: '#c8cdd3', backgroundColor: 'rgba(200, 205, 211,0.12)', tension: 0.3, fill: true, yAxisID: 'y' },
           { label: 'Orders',      data: t.orders,  borderColor: '#4caf50', backgroundColor: 'rgba(76,175,80,0.08)',   tension: 0.3, fill: false, yAxisID: 'y1' },
         ],
       },
@@ -193,8 +230,8 @@ async function loadDashboard() {
       data: {
         labels: tp.items.map(p => p.name),
         datasets: [{
-          label: topMetric === 'revenue' ? 'Revenue (RWF)' : 'Units Sold',
-          data:  tp.items.map(p => topMetric === 'revenue' ? p.revenue : p.quantity),
+          label: topMetric === 'revenue' ? `Revenue (${selectedCurrency})` : 'Units Sold',
+          data:  tp.items.map(p => topMetric === 'revenue' ? currencyValueFromRwf(p.revenue) : p.quantity),
           backgroundColor: 'rgba(200, 205, 211,0.7)',
           borderColor: '#c8cdd3', borderWidth: 1,
         }],
@@ -210,7 +247,7 @@ async function loadDashboard() {
       type: 'bar',
       data: {
         labels: users.map(u => u.username),
-        datasets: [{ label: 'Total Spent (RWF)', data: users.map(u => u.total), backgroundColor: 'rgba(76,175,80,0.7)', borderColor: '#4caf50', borderWidth: 1 }],
+        datasets: [{ label: `Total Spent (${selectedCurrency})`, data: users.map(u => currencyValueFromRwf(u.total)), backgroundColor: 'rgba(76,175,80,0.7)', borderColor: '#4caf50', borderWidth: 1 }],
       },
       options: _chartOptions(),
     });
@@ -268,7 +305,10 @@ async function loadCategories() {
 
 async function loadProducts() {
   const res = await adminFetch('products/');
-  if (!res.ok) return;
+  if (!res.ok) {
+    showToast(readableApiError(await res.json(), `Products could not load (${res.status}).`));
+    return;
+  }
   adminState.products = await res.json();
   document.getElementById('products-table').innerHTML = adminState.products.map(p => `
     <tr>
@@ -307,7 +347,7 @@ function editProduct(id) {
   document.getElementById('product-active').checked = p.is_active;
   const existingImages = Array.isArray(p.images) && p.images.length ? p.images : (p.image_url ? [p.image_url] : []);
   document.getElementById('product-images-current').innerHTML = existingImages.length
-    ? `<small>Current gallery (${existingImages.length}/3)</small><div class="admin-product-image-thumbnails">${existingImages.map(url => `<img src="${esc(url)}" alt="${esc(p.name)}" />`).join('')}</div>`
+    ? `<small>Current gallery (${existingImages.length}/4)</small><div class="admin-product-image-thumbnails">${existingImages.map(url => `<img src="${esc(url)}" alt="${esc(p.name)}" />`).join('')}</div>`
     : '<small>No images uploaded yet.</small>';
   showView('products');
 }
@@ -334,8 +374,9 @@ async function saveProduct(e) {
   fd.append('description', document.getElementById('product-description').value);
   fd.append('is_featured', document.getElementById('product-featured').checked ? 'true' : 'false');
   fd.append('is_active', document.getElementById('product-active').checked ? 'true' : 'false');
-  const images = Array.from(document.getElementById('product-images').files);
-  if (images.length > 3) { showToast('Choose no more than three product images.'); return; }
+  const images = Array.from(document.querySelectorAll('.product-image-input'))
+    .flatMap(input => Array.from(input.files || []));
+  if (images.length > 4) { showToast('Choose no more than four product images.'); return; }
   if (!id && !images.length) { showToast('Choose at least one image for this product.'); return; }
   images.forEach(image => fd.append('images', image));
   const res = await adminFetch(id ? `products/${id}/` : 'products/', { method: id ? 'PATCH' : 'POST', body: fd });
@@ -345,7 +386,7 @@ async function saveProduct(e) {
     loadProducts();
     loadDashboard();
   } else {
-    showToast('Product could not be saved.');
+    showToast(readableApiError(await res.json(), `Product could not be saved (${res.status}).`));
   }
 }
 
@@ -439,22 +480,23 @@ function renderOrders(orders, filtered = false) {
   if (!table) return;
   const statuses = ['pending', 'processing', 'shipped', 'delivered', 'cancelled'];
   if (!orders.length) {
-    table.innerHTML = `<tr><td colspan="7" class="muted">${filtered ? 'No orders match your search.' : 'No orders found.'}</td></tr>`;
+    table.innerHTML = `<tr><td colspan="8" class="muted">${filtered ? 'No orders match your search.' : 'No orders found.'}</td></tr>`;
     return;
   }
   table.innerHTML = orders.map(o => `
     <tr>
       <td>#${Number(o.id)}</td>
       <td>${esc(o.customer_name)}${o.customer_username ? `<br><small>@${esc(o.customer_username)}</small>` : ''}<br><small>${esc(o.customer_email)}</small></td>
-      <td>${money(o.total_price)}</td>
+      <td>${orderMoney(o)}</td>
       <td>
         <select class="status-select" onchange="updateOrderStatus(${Number(o.id)}, this.value)">
           ${statuses.map(s => `<option value="${s}" ${o.status === s ? 'selected' : ''}>${s}</option>`).join('')}
         </select>
       </td>
       <td>${esc(o.payment_reference || 'No reference submitted')}</td>
+      <td>${o.payment_proof_url ? `<a href="${esc(o.payment_proof_url)}" target="_blank" rel="noopener">View screenshot</a>` : '<span class="muted">None uploaded</span>'}</td>
       <td>${o.shipment?.tracking_number ? `<strong>${esc(o.shipment.tracking_number)}</strong><br><small>${esc(o.shipment.status || 'pending')}</small>` : '<span class="muted">Not set</span>'}</td>
-      <td style="white-space:nowrap"><button class="btn btn-dark" onclick="openTrackingEditor(${Number(o.id)})">Tracking</button> <button class="btn btn-dark" onclick="downloadInvoice(${Number(o.id)})">Invoice</button></td>
+      <td style="white-space:nowrap"><button class="btn btn-dark" onclick="openTrackingEditor(${Number(o.id)})">Tracking</button> <button class="btn btn-dark" onclick="printInvoice(${Number(o.id)})">Print Invoice</button> <button class="btn btn-dark" onclick="downloadInvoice(${Number(o.id)})">Download PDF</button></td>
     </tr>
   `).join('');
 }
@@ -561,14 +603,28 @@ async function updateOrderStatus(id, status) {
 
 async function downloadInvoice(id) {
   const res = await adminFetch(`orders/${id}/invoice/`);
-  if (!res.ok) return;
+  if (!res.ok) { showToast('Could not generate invoice PDF.'); return; }
   const blob = await res.blob();
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
   a.href = url;
-  a.download = `invoice-${id}.txt`;
+  a.download = `invoice-${id}.pdf`;
   a.click();
-  URL.revokeObjectURL(url);
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
+async function printInvoice(id) {
+  const invoiceTab = window.open('about:blank', '_blank');
+  if (!invoiceTab) { showToast('Allow pop-ups to open the printable invoice.'); return; }
+  const res = await adminFetch(`orders/${id}/invoice/`);
+  if (!res.ok) {
+    invoiceTab.close();
+    showToast('Could not generate invoice PDF.');
+    return;
+  }
+  const url = URL.createObjectURL(await res.blob());
+  invoiceTab.location.href = url;
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
 }
 
 // ── Customers ────────────────────────────────────────────────────────────────
@@ -597,60 +653,130 @@ async function loadArchiveMedia() {
     container.innerHTML = '<p class="muted">No archive items yet. Upload a picture or video above.</p>';
     return;
   }
-  container.innerHTML = items.map(item => `
+  container.innerHTML = items.map(item => {
+    const mediaItems = item.media_items?.length ? item.media_items : [{
+      media_type: item.media_type, image_url: item.image_url, video_url: item.video_url, is_muted: item.is_muted,
+    }];
+    return `
     <article class="archive-admin-card">
-      <div class="archive-admin-preview">
-        ${item.media_type === 'video'
-          ? `<video src="${esc(item.video_url)}" controls preload="metadata"></video>`
-          : `<img src="${esc(item.image_url)}" alt="${esc(item.title)}" loading="lazy" />`}
+      <div class="archive-admin-preview ${mediaItems.length > 1 ? 'archive-admin-gallery' : ''}">
+        ${mediaItems.map(media => media.media_type === 'video'
+          ? `<video src="${esc(media.video_url)}" controls preload="metadata" ${media.is_muted ? 'muted' : ''}></video>`
+          : `<img src="${esc(media.image_url)}" alt="${esc(item.title)}" loading="lazy" />`).join('')}
       </div>
       <div class="archive-admin-copy">
         <h2>${esc(item.title)}</h2>
         ${item.caption ? `<p>${esc(item.caption)}</p>` : ''}
+        ${mediaItems.length < 3 ? `<label class="btn btn-dark archive-add-media">Add photos/videos<input type="file" accept="image/*,video/*" multiple data-archive-add-media="${Number(item.id)}" data-current-count="${mediaItems.length}" /></label>` : '<small>Maximum 3 media items reached.</small>'}
+        ${mediaItems.some(media => media.media_type === 'video') ? `<label><input type="checkbox" data-archive-action="muted" data-archive-id="${Number(item.id)}" ${item.is_muted ? 'checked' : ''} /> Mute video on Archives page</label>` : ''}
         <label><input type="checkbox" data-archive-action="featured" data-archive-id="${Number(item.id)}" ${item.is_featured ? 'checked' : ''} /> Feature on homepage</label>
         <label><input type="checkbox" data-archive-action="active" data-archive-id="${Number(item.id)}" ${item.is_active ? 'checked' : ''} /> Visible in Archives</label>
         <button class="btn btn-dark" type="button" data-archive-action="delete" data-archive-id="${Number(item.id)}">Delete</button>
       </div>
-    </article>`).join('');
+    </article>`;
+  }).join('');
   container.onchange = async event => {
+    const addMediaInput = event.target.closest('input[data-archive-add-media]');
+    if (addMediaInput && container.contains(addMediaInput)) {
+      const files = [...addMediaInput.files];
+      if (!files.length) return;
+      if (files.length + Number(addMediaInput.dataset.currentCount) > 3) {
+        showToast('Each archive post can contain no more than three photos or videos.');
+        addMediaInput.value = '';
+        return;
+      }
+      const payload = new FormData();
+      files.forEach(file => payload.append('media_files', file));
+      addMediaInput.disabled = true;
+      try {
+        const response = await adminFetch(`archives/${Number(addMediaInput.dataset.archiveAddMedia)}/`, {
+          method: 'PATCH', body: payload,
+        });
+        if (response.ok) {
+          showToast(`${files.length} media item${files.length === 1 ? '' : 's'} added to archive post.`);
+          loadArchiveMedia();
+        } else {
+          const data = await response.json();
+          showToast(data.detail || data.media_files || 'Could not add media to archive post.');
+        }
+      } catch (error) {
+        showToast(error.message || 'Could not add media to archive post.');
+      } finally {
+        addMediaInput.disabled = false;
+        addMediaInput.value = '';
+      }
+      return;
+    }
     const input = event.target.closest('input[data-archive-action]');
     if (!input || !container.contains(input)) return;
-    const field = input.dataset.archiveAction === 'featured' ? 'is_featured' : 'is_active';
+    const field = { featured: 'is_featured', active: 'is_active', muted: 'is_muted' }[input.dataset.archiveAction];
+    const previewVideos = input.dataset.archiveAction === 'muted'
+      ? input.closest('.archive-admin-card')?.querySelectorAll('video') : [];
+    previewVideos?.forEach(video => { video.muted = input.checked; });
     const response = await adminFetch(`archives/${Number(input.dataset.archiveId)}/`, {
       method: 'PATCH', body: JSON.stringify({ [field]: input.checked }),
     });
-    if (!response.ok) { input.checked = !input.checked; showToast('Could not update archive item.'); }
+    if (!response.ok) {
+      input.checked = !input.checked;
+      previewVideos?.forEach(video => { video.muted = input.checked; });
+      showToast('Could not update archive item.');
+    }
   };
   container.onclick = async event => {
     const button = event.target.closest('button[data-archive-action="delete"]');
     if (!button || !container.contains(button)) return;
     if (!confirm('Delete this archive item?')) return;
+    button.disabled = true;
+    button.textContent = 'Deleting…';
     const response = await adminFetch(`archives/${Number(button.dataset.archiveId)}/`, { method: 'DELETE' });
-    if (response.ok) { showToast('Archive item deleted.'); loadArchiveMedia(); }
-    else showToast('Could not delete archive item.');
+    if (response.ok) {
+      button.closest('.archive-admin-card')?.remove();
+      if (!container.querySelector('.archive-admin-card')) {
+        container.innerHTML = '<p class="muted">No archive items yet. Upload a picture or video above.</p>';
+      }
+      showToast('Archive item and media deleted.');
+    } else {
+      const data = await response.json();
+      button.disabled = false;
+      button.textContent = 'Delete';
+      showToast(readableApiError(data, `Could not delete archive item (${response.status}).`));
+    }
   };
 }
 
 async function saveArchiveMedia(event) {
   event.preventDefault();
   const form = event.currentTarget;
-  const file = document.getElementById('archive-media').files[0];
-  if (!file) { showToast('Choose a picture or video first.'); return; }
+  const files = [...document.getElementById('archive-media').files];
+  if (!files.length) { showToast('Choose at least one picture or video.'); return; }
+  if (files.length > 3) { showToast('Choose no more than three photos or videos per post.'); return; }
   const payload = new FormData();
   payload.append('title', document.getElementById('archive-title').value.trim());
   payload.append('caption', document.getElementById('archive-caption').value.trim());
+  payload.append('is_muted', String(document.getElementById('archive-muted').checked));
   payload.append('is_featured', String(document.getElementById('archive-featured').checked));
   payload.append('is_active', String(document.getElementById('archive-active').checked));
-  payload.append(file.type.startsWith('video/') ? 'video' : 'image', file);
-  const res = await adminFetch('archives/', { method: 'POST', body: payload });
-  if (res.ok) {
+  files.forEach(file => payload.append('media_files', file));
+  const submit = form.querySelector('button[type="submit"]');
+  submit.disabled = true;
+  submit.textContent = `Uploading ${files.length} media item${files.length === 1 ? '' : 's'}…`;
+  try {
+    const res = await adminFetch('archives/', { method: 'POST', body: payload });
+    if (!res.ok) {
+      const data = await res.json();
+      showToast(data.detail || data.media_files || data.image?.[0] || data.video?.[0] || 'Could not post archive item.');
+      return;
+    }
     form.reset();
     document.getElementById('archive-active').checked = true;
-    showToast('Archive item posted.');
+    document.getElementById('archive-muted').checked = true;
+    showToast('Archive post published.');
     loadArchiveMedia();
-  } else {
-    const data = await res.json();
-    showToast(data.detail || data.image?.[0] || data.video?.[0] || data.non_field_errors?.[0] || 'Could not post archive item.');
+  } catch (error) {
+    showToast(error.message || 'Archive upload failed.');
+  } finally {
+    submit.disabled = false;
+    submit.textContent = 'Post to Archives';
   }
 }
 
@@ -678,7 +804,7 @@ function renderCustomers(customers) {
       <td>${esc(c.username)}${c.admin_role ? `<br><small style="color:var(--gold)">${esc(c.admin_role)}</small>` : ''}</td>
       <td style="color:var(--muted);font-size:0.85rem">${esc(c.email || '—')}</td>
       <td>${esc(c.order_count || 0)}</td>
-      <td style="color:var(--gold);font-weight:600">${money(c.total_spent || 0)}</td>
+      <td style="color:var(--gold);font-weight:600">${esc(customerSpendingText(c))}</td>
       <td><span class="pill ${c.is_active ? '' : 'pill-red'}">${c.is_active ? 'Active' : 'Inactive'}</span></td>
       <td style="color:var(--muted);font-size:0.8rem">${esc(formatAdminDate(c.date_joined))}</td>
       <td class="table-actions">
@@ -748,7 +874,9 @@ async function openCustomerOrders(userId, username) {
     ? orders.map(o => `
         <tr>
           <td>#${Number(o.id)}</td>
-          <td>${money(o.total_price)}</td>
+          <td>${esc(o.payment_amount != null
+            ? formatCurrencyAmount(o.payment_amount, o.payment_currency || 'RWF')
+            : formatCurrencyAmount(o.total_price, 'RWF'))}</td>
           <td>${esc(o.status)}</td>
           <td>${esc(new Date(o.order_date).toLocaleDateString())}</td>
           <td>${esc(o.item_count)}</td>
@@ -831,13 +959,14 @@ async function loadTransactions() {
           <td>#${Number(t.order_id)}</td>
           <td>${esc(t.customer_name)}<br><small>${esc(t.customer_email)}</small></td>
           <td><code>${esc(t.payment_reference)}</code></td>
-          <td>${money(t.amount)}</td>
+          <td>${formatCurrencyAmount(t.amount, t.currency || 'RWF')}</td>
+          <td>${t.payment_proof_url ? `<a href="${esc(t.payment_proof_url)}" target="_blank" rel="noopener">View screenshot</a>` : '<span class="muted">None uploaded</span>'}</td>
           <td>${esc(t.status)}</td>
           <td>${esc(t.date)}</td>
           <td class="table-actions">${actions}</td>
         </tr>`;
       }).join('')
-    : '<tr><td colspan="7" class="muted">No transactions yet.</td></tr>';
+    : '<tr><td colspan="8" class="muted">No transactions yet.</td></tr>';
 }
 
 async function transactionAction(orderId, action) {
@@ -855,6 +984,48 @@ async function loadSettings() {
   const data = await res.json();
   adminState.settingsDraft = JSON.parse(JSON.stringify(data));
   renderSettings(data);
+  const currencyRes = await adminFetch('currency-rates/');
+  if (currencyRes.ok) {
+    const rates = await currencyRes.json();
+    document.getElementById('currency-usd-lrd').value = rates.usd_to_lrd;
+    document.getElementById('currency-usd-rwf').value = rates.usd_to_rwf;
+    updateCurrencyRatePreview();
+  }
+}
+
+function updateCurrencyRatePreview() {
+  const usdToLrd = Number(document.getElementById('currency-usd-lrd')?.value);
+  const usdToRwf = Number(document.getElementById('currency-usd-rwf')?.value);
+  const preview = document.getElementById('currency-rwf-lrd-preview');
+  if (preview && usdToLrd > 0 && usdToRwf > 0) {
+    preview.textContent = `1 RWF ≈ ${(usdToLrd / usdToRwf).toFixed(4)} LRD (calculated from the USD rates).`;
+  }
+}
+
+async function saveCurrencyRates() {
+  const usdToLrd = Number(document.getElementById('currency-usd-lrd').value);
+  const usdToRwf = Number(document.getElementById('currency-usd-rwf').value);
+  if (!(usdToLrd > 0) || !(usdToRwf > 0)) {
+    showToast('Enter positive exchange rates.');
+    return;
+  }
+  const button = document.getElementById('currency-rates-save');
+  button.disabled = true;
+  const res = await adminFetch('currency-rates/', {
+    method: 'PATCH',
+    body: JSON.stringify({ usd_to_lrd: usdToLrd, usd_to_rwf: usdToRwf }),
+  });
+  const data = await res.json().catch(() => ({}));
+  button.disabled = false;
+  if (!res.ok) {
+    showToast(data.detail || 'Could not save currency rates.');
+    return;
+  }
+  document.getElementById('currency-usd-lrd').value = data.usd_to_lrd;
+  document.getElementById('currency-usd-rwf').value = data.usd_to_rwf;
+  updateCurrencyRatePreview();
+  window.dispatchEvent(new CustomEvent('currencyratesupdated', { detail: data }));
+  showToast('Currency rates saved.');
 }
 
 function renderSettings(data) {
@@ -921,6 +1092,11 @@ document.addEventListener('DOMContentLoaded', () => {
   document.getElementById('dashboard-reset-btn')?.addEventListener('click', resetDashboardFilters);
   document.getElementById('dashboard-refresh-btn')?.addEventListener('click', loadDashboard);
   document.getElementById('trend-range')?.addEventListener('change', loadDashboard);
+  renderAdminRevenueCurrencyOptions();
+  document.getElementById('admin-revenue-currency')?.addEventListener('change', event => {
+    localStorage.setItem(ADMIN_REVENUE_CURRENCY_KEY, event.target.value);
+    loadDashboard();
+  });
   document.getElementById('top-metric')?.addEventListener('change', loadDashboard);
   document.getElementById('product-form').addEventListener('submit', saveProduct);
   document.getElementById('archive-form').addEventListener('submit', saveArchiveMedia);
@@ -930,6 +1106,11 @@ document.addEventListener('DOMContentLoaded', () => {
   document.getElementById('customer-orders-modal').addEventListener('click', e => {
     if (e.target === e.currentTarget) closeCustomerOrders();
   });
+  const refreshCurrencyCharts = () => {
+    if (document.getElementById('tab-dashboard')?.classList.contains('active')) loadDashboard();
+  };
+  window.addEventListener('currencychange', refreshCurrencyCharts);
+  window.addEventListener('currencyratesupdated', refreshCurrencyCharts);
   loadAll();
 });
 
@@ -1016,5 +1197,11 @@ async function promptRefundNote(refundId) {
     method: 'PATCH',
     body: JSON.stringify({ admin_note: note }),
   });
-  showToast(res.ok ? 'Note saved.' : 'Failed to save note.');
+  if (!res.ok) {
+    const data = await res.json().catch(() => ({}));
+    showToast(data.detail || 'Failed to save note.');
+    return;
+  }
+  showToast('Note saved.');
+  await loadAdminRefunds();
 }

@@ -1,9 +1,11 @@
 import os
+from decimal import Decimal, ROUND_HALF_UP
 
 from django.urls import path
 from django.shortcuts import render, get_object_or_404
 from django.http import FileResponse, HttpResponse
 from django.utils import timezone
+from django.core import signing
 
 from django.db.models import Q
 from .models import Product, Category, ArchiveMedia, Order, AdminProfile
@@ -24,7 +26,7 @@ def index(request):
 
 
 def archives(request):
-    items = ArchiveMedia.objects.filter(is_active=True)
+    items = ArchiveMedia.objects.filter(is_active=True).prefetch_related('assets')
     return render(request, 'archives.html', {'archive_items': items})
 
 
@@ -41,12 +43,44 @@ def receipt_view(request, order_id):
     from django.conf import settings
     signer = AdminProfile.objects.filter(is_active=True).select_related('user').exclude(user__email='').first()
     admin_email = order.payment_confirmed_by_email or (signer.user.email if signer else settings.DEFAULT_FROM_EMAIL)
+    rate_to_rwf = Decimal(str(order.exchange_rate_to_rwf or 1))
+    payment_currency = order.payment_currency or 'RWF'
+    quantum = Decimal('1') if payment_currency == 'RWF' else Decimal('0.01')
+
+    def paid_amount(value):
+        return (Decimal(str(value or 0)) / rate_to_rwf).quantize(quantum, rounding=ROUND_HALF_UP)
+
+    items = list(order.items.select_related('product').all())
+    payment_items = [
+        {'product': item.product, 'quantity': item.quantity,
+         'unit_amount': paid_amount(item.price), 'line_total': paid_amount(item.line_total)}
+        for item in items
+    ]
     return render(request, 'receipt.html', {
         'order': order,
-        'items': order.items.select_related('product').all(),
+        'items': payment_items,
+        'payment_currency': payment_currency,
+        'paid_subtotal': paid_amount(order.subtotal),
+        'paid_shipping': paid_amount(order.shipping_cost),
+        'paid_tax': paid_amount(order.tax_amount),
+        'paid_total': order.payment_amount if order.payment_amount is not None else paid_amount(order.total_price),
         'confirmed_at': order.payment_confirmed_at or order.order_date or timezone.now(),
         'payment_label': order.get_payment_method_display() or 'Payment',
         'admin_email': admin_email,
+    })
+
+
+def receipt_verify(request, order_id, token):
+    try:
+        receipt = signing.loads(token, salt='payment-invoice-verification-v1')
+    except signing.BadSignature:
+        return render(request, 'receipt_verify.html', {'valid': False}, status=404)
+    if receipt.get('order_id') != order_id:
+        return render(request, 'receipt_verify.html', {'valid': False}, status=404)
+    return render(request, 'receipt_verify.html', {
+        'valid': True,
+        'receipt': receipt,
+        'payment_status': 'Paid' if receipt.get('paid') else 'Awaiting payment verification',
     })
 
 
@@ -200,6 +234,7 @@ urlpatterns = [
     path('', index, name='index'),
     path('archives/', archives, name='archives'),
     path('receipt/<int:order_id>/', receipt_view, name='payment_receipt'),
+    path('receipt/verify/<int:order_id>/<str:token>/', receipt_verify, name='verify_payment_receipt'),
     path('products/', products, name='products'),
     path('products/<slug:slug>/', product_detail, name='product_detail'),
     path('cart/', cart, name='cart'),

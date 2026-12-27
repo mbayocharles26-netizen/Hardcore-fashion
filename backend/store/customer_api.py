@@ -21,6 +21,7 @@ from .models import (
     Order, OrderItem, Product, ProductReview, Shipment,
     WishlistItem,
 )
+from .invoice_pdf import build_invoice_pdf
 
 
 # ── Helpers ────────────────────────────────────────────────────────────────────
@@ -47,6 +48,12 @@ class CustomerProfileSerializer(serializers.ModelSerializer):
             'phone', 'avatar', 'loyalty_points', 'preferred_currency', 'created_at',
         ]
         read_only_fields = ['customer_id', 'username', 'email', 'date_joined', 'loyalty_points', 'created_at']
+
+    def validate_preferred_currency(self, value):
+        value = value.upper()
+        if value not in {'RWF', 'USD', 'LRD'}:
+            raise serializers.ValidationError('Currency must be RWF, USD, or LRD.')
+        return value
 
     def update(self, instance, validated_data):
         user_data = validated_data.pop('user', {})
@@ -88,7 +95,8 @@ class CustomerOrderSerializer(serializers.ModelSerializer):
     class Meta:
         model  = Order
         fields = [
-            'id', 'status', 'order_date', 'total_price', 'subtotal',
+            'id', 'status', 'order_date', 'total_price', 'payment_currency',
+            'payment_amount', 'exchange_rate_to_rwf', 'subtotal',
             'shipping_cost', 'tax_amount', 'payment_method',
             'shipping_address', 'notes', 'loyalty_points_earned',
             'loyalty_points_used', 'items', 'shipment',
@@ -214,25 +222,13 @@ class CustomerOrderInvoiceView(APIView):
         except Order.DoesNotExist:
             return Response({'detail': 'Not found.'}, status=status.HTTP_404_NOT_FOUND)
 
-        lines = [
-            f'Invoice — Order #{order.id}',
-            f'Date: {order.order_date.strftime("%d %b %Y")}',
-            f'Customer: {order.customer_name} <{order.customer_email}>',
-            f'Status: {order.status}',
-            '',
-            'Items:',
-        ]
-        for item in order.items.all():
-            lines.append(f'  {item.product.name}: {item.quantity} x £{item.price}')
-        lines += [
-            '',
-            f'Subtotal:      £{order.subtotal}',
-            f'Shipping:      £{order.shipping_cost}',
-            f'Tax:           £{order.tax_amount}',
-            f'Total:         £{order.total_price}',
-        ]
-        response = HttpResponse('\n'.join(lines), content_type='text/plain')
-        response['Content-Disposition'] = f'attachment; filename=invoice-{order.id}.txt'
+        response = HttpResponse(
+            build_invoice_pdf(order, request.build_absolute_uri('/')),
+            content_type='application/pdf',
+        )
+        response['Content-Disposition'] = f'inline; filename="receipt-{order.id}.pdf"'
+        response['Cache-Control'] = 'private, no-store'
+        response['X-Content-Type-Options'] = 'nosniff'
         return response
 
 
@@ -312,7 +308,8 @@ class CustomerNotificationsView(APIView):
                 'cancelled':  '❌',
             }.get(order.status, '📦')
             tracking = getattr(getattr(order, 'shipment', None), 'tracking_number', None)
-            body = f'Total: £{order.total_price}  •  {order.order_date.strftime("%d %b %Y")}'
+            paid_amount = order.payment_amount if order.payment_amount is not None else order.total_price
+            body = f'Total: {order.payment_currency} {paid_amount}  •  {order.order_date.strftime("%d %b %Y")}'
             if order.status == 'processing' and tracking:
                 body += f'  •  Tracking: {tracking}'
             elif order.status == 'cancelled':
@@ -335,7 +332,7 @@ class CustomerNotificationsView(APIView):
                     **base,
                     'id': f'payment-{order.id}',
                     'title': f'Payment confirmed for Order #{order.id}',
-                    'body': f'Your payment was accepted. Order status: {order.status}. Total paid: RWF {order.total_price}. Your receipt is ready.',
+                    'body': f'Your payment was accepted. Order status: {order.status}. Total paid: {order.payment_currency} {order.payment_amount or order.total_price}. Your receipt is ready.',
                     'receipt_url': f'/receipt/{order.id}/',
                 })
             elif order.status == 'cancelled':

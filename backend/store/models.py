@@ -1,4 +1,5 @@
 from django.db import models
+from decimal import Decimal
 import uuid
 
 from django.contrib.auth.models import User
@@ -18,6 +19,29 @@ class CustomerProfile(models.Model):
 
     def __str__(self):
         return f'CustomerProfile — {self.user.username}'
+
+
+class CurrencyRate(models.Model):
+    """Store the manually maintained exchange rates used for storefront display."""
+    usd_to_lrd = models.DecimalField(max_digits=12, decimal_places=4, default=Decimal('160.99'))
+    usd_to_rwf = models.DecimalField(max_digits=12, decimal_places=4, default=Decimal('1478.63'))
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        verbose_name = 'Currency rate'
+        verbose_name_plural = 'Currency rates'
+
+    def save(self, *args, **kwargs):
+        self.pk = 1
+        super().save(*args, **kwargs)
+
+    @classmethod
+    def current(cls):
+        rates, _ = cls.objects.get_or_create(pk=1)
+        return rates
+
+    def __str__(self):
+        return f'1 USD = {self.usd_to_lrd} LRD / {self.usd_to_rwf} RWF'
 
 
 class Address(models.Model):
@@ -122,6 +146,7 @@ class ArchiveMedia(models.Model):
     caption = models.TextField(blank=True, default='')
     image = models.ImageField(upload_to='archives/images/', blank=True, null=True)
     video = models.FileField(upload_to='archives/videos/', blank=True, null=True)
+    is_muted = models.BooleanField(default=True, help_text='Mute archive videos during playback')
     is_featured = models.BooleanField(default=False, help_text='Show this item in the homepage slideshow')
     is_active = models.BooleanField(default=True, help_text='Visible on the public Archives page')
     created_at = models.DateTimeField(auto_now_add=True)
@@ -146,6 +171,28 @@ class ArchiveMedia(models.Model):
 
 # ── Orders ─────────────────────────────────────────────────────────────────────
 
+class ArchiveMediaAsset(models.Model):
+    archive = models.ForeignKey(ArchiveMedia, related_name='assets', on_delete=models.CASCADE)
+    image = models.ImageField(upload_to='archives/images/', blank=True, null=True)
+    video = models.FileField(upload_to='archives/videos/', blank=True, null=True)
+    sort_order = models.PositiveSmallIntegerField(default=1)
+
+    class Meta:
+        ordering = ['sort_order', 'id']
+
+    def clean(self):
+        from django.core.exceptions import ValidationError
+        if bool(self.image) == bool(self.video):
+            raise ValidationError('Upload exactly one image or video for each archive item.')
+
+    @property
+    def media_type(self):
+        return 'video' if self.video else 'image'
+
+    def __str__(self):
+        return f'Media {self.sort_order + 1} for {self.archive.title}'
+
+
 class Order(models.Model):
     STATUS_CHOICES = [
         ('pending',    'Pending'),
@@ -157,7 +204,7 @@ class Order(models.Model):
     PAYMENT_METHOD_CHOICES = [
         ('flutterwave',  'Flutterwave'),
         ('paypal',       'PayPal'),
-        ('mobile_money', 'Mobile Money'),
+        ('mobile_money', 'MTN Mobile Money'),
         ('stripe',       'Stripe'),
         ('cod',          'Cash on Delivery'),
     ]
@@ -177,10 +224,14 @@ class Order(models.Model):
     payment_method             = models.CharField(max_length=20, choices=PAYMENT_METHOD_CHOICES,
                                                   blank=True, default='')
     flutterwave_transaction_id = models.CharField(max_length=128, blank=True, default='')
+    payment_proof              = models.ImageField(upload_to='payment_proofs/', blank=True, null=True)
     subtotal                   = models.DecimalField(max_digits=10, decimal_places=2, default=0)
     shipping_cost              = models.DecimalField(max_digits=8,  decimal_places=2, default=0)
     tax_amount                 = models.DecimalField(max_digits=8,  decimal_places=2, default=0)
     total_price                = models.DecimalField(max_digits=10, decimal_places=2, default=0)
+    payment_currency           = models.CharField(max_length=3, default='RWF')
+    payment_amount             = models.DecimalField(max_digits=12, decimal_places=2, blank=True, null=True)
+    exchange_rate_to_rwf       = models.DecimalField(max_digits=16, decimal_places=8, default=1)
     loyalty_points_earned      = models.PositiveIntegerField(default=0)
     loyalty_points_used        = models.PositiveIntegerField(default=0)
     notes                      = models.TextField(blank=True, default='')

@@ -1,4 +1,5 @@
 {% extends "base.html" %}
+{% load static %}
 {% block title %}Hardcore Fashion Store — Home{% endblock %}
 
 {% block content %}
@@ -7,8 +8,8 @@
 <section class="hero-v2">
   <div class="hero-bg" aria-hidden="true"></div>
   <div class="hero-content">
-    <span class="hero-eyebrow"><span class="hero-eyebrow-dot"></span> New season · Kigali, Rwanda</span>
-    <h1>Wear your<br><span class="gold-text">own rules.</span></h1>
+    <img class="hero-logo" src="{% static 'images/hardcore-winged-h.jpeg' %}" alt="Hardcore winged H logo" />
+    <h1>BE THE EXCEPTION,<br><span class="gold-text">NOT THE ECHO.</span></h1>
     <p>Confident streetwear, carefully selected for the way you move.</p>
     <div class="hero-actions">
       <a href="/products/" class="btn btn-gold btn-lg">Explore the collection <span aria-hidden="true">↗</span></a>
@@ -22,7 +23,7 @@
       {% for item in slideshow_items %}
       <article class="archive-slide{% if forloop.first %} is-active{% endif %}" {% if not forloop.first %}aria-hidden="true"{% endif %}>
         {% if item.video %}
-        <video src="{{ item.video.url }}" muted playsinline preload="metadata" {% if forloop.first %}autoplay{% endif %}></video>
+        <video src="{{ item.video.url }}" muted playsinline preload="metadata" {% if forloop.first %}autoplay{% endif %} aria-label="{{ item.title }}"></video>
         {% else %}
         <img src="{{ item.image.url }}" alt="{{ item.title }}" {% if forloop.first %}fetchpriority="high"{% else %}loading="lazy"{% endif %} />
         {% endif %}
@@ -127,6 +128,7 @@ async function loadFeatured() {
           <div class="card-price">RWF ${parseFloat(p.price).toFixed(0)}</div>
           <div class="card-actions">
             <button class="btn btn-gold" onclick="event.stopPropagation();addToCart(${Number(p.id)})">Add to Cart</button>
+            <button class="btn btn-dark" onclick="event.stopPropagation();addToWishlist(${Number(p.id)}, this)">♡ Save</button>
             <a href="/products/${esc(p.slug)}/" class="btn btn-dark">View</a>
           </div>
         </div>
@@ -140,10 +142,16 @@ async function loadCategories() {
     const data = await res.json();
     const el = document.getElementById('category-list');
     if (!data.length) { el.innerHTML = ''; return; }
-    const icons = ['👕','👖','👟','🧥','👕','💒'];
-    el.innerHTML = data.map((c, i) =>
+    const categoryIcons = {
+      accessories: '👜',
+      'classic-glasses': '👓',
+      jacket: '🧥',
+      jersey: '👕',
+      't-shirts': '👕',
+    };
+    el.innerHTML = data.map(c =>
       `<a href="/products/?category=${esc(c.slug)}" class="category-tile">
-        <span class="cat-icon">${icons[i % icons.length]}</span>
+        <span class="cat-icon">${categoryIcons[c.slug] || '🛍️'}</span>
         <span class="cat-name">${esc(c.name)}</span>
       </a>`
     ).join('');

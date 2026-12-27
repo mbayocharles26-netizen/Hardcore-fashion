@@ -18,9 +18,9 @@
       <div><span>PAYMENT DETAILS</span><strong>{{ payment_label }}</strong><p>Reference: {{ order.flutterwave_transaction_id|default:"Not provided" }}</p><p>Order status: {{ order.get_status_display }}</p></div>
     </div>
     <div class="receipt-items-wrap"><table class="receipt-items"><thead><tr><th>Item</th><th>Qty</th><th>Unit price</th><th>Amount</th></tr></thead><tbody>
-      {% for item in items %}<tr><td>{{ item.product.name }}</td><td>{{ item.quantity }}</td><td>RWF {{ item.price|floatformat:0 }}</td><td>RWF {{ item.line_total|floatformat:0 }}</td></tr>{% endfor %}
+      {% for item in items %}<tr><td>{{ item.product.name }}</td><td>{{ item.quantity }}</td><td>{{ payment_currency }} {{ item.unit_amount|floatformat:2 }}</td><td>{{ payment_currency }} {{ item.line_total|floatformat:2 }}</td></tr>{% endfor %}
     </tbody></table></div>
-    <div class="receipt-totals"><div><span>Subtotal</span><strong>RWF {{ order.subtotal|floatformat:0 }}</strong></div><div><span>Shipping</span><strong>RWF {{ order.shipping_cost|floatformat:0 }}</strong></div><div><span>Tax</span><strong>RWF {{ order.tax_amount|floatformat:0 }}</strong></div><div class="receipt-grand-total"><span>Total paid</span><strong>RWF {{ order.total_price|floatformat:0 }}</strong></div></div>
+    <div class="receipt-totals"><div><span>Subtotal</span><strong>{{ payment_currency }} {{ paid_subtotal|floatformat:2 }}</strong></div><div><span>Shipping</span><strong>{{ payment_currency }} {{ paid_shipping|floatformat:2 }}</strong></div><div><span>Tax</span><strong>{{ payment_currency }} {{ paid_tax|floatformat:2 }}</strong></div><div class="receipt-grand-total"><span>Total paid</span><strong>{{ payment_currency }} {{ paid_total|floatformat:2 }}</strong></div></div>
     <footer class="receipt-signoff"><p>Thank you for choosing Hardcore Fashion. Keep this receipt for your records.</p><div><strong>Hardcore Fashion Admin</strong><span>Payment verified and confirmed</span><a href="mailto:{{ admin_email }}">{{ admin_email }}</a></div></footer>
   </article>
 </section>

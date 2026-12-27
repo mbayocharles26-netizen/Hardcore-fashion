@@ -71,7 +71,10 @@ class OrderSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = Order
-        fields = ['id', 'status', 'total_price', 'items', 'shipment', 'order_date']
+        fields = [
+            'id', 'status', 'total_price', 'payment_currency', 'payment_amount',
+            'exchange_rate_to_rwf', 'items', 'shipment', 'order_date',
+        ]
 
 
 

@@ -6,7 +6,7 @@ from .models import (
     Category, Product, Order, OrderItem, Cart, CartItem,
     CustomerProfile, Address, WishlistItem,
     Shipment,
-    ProductReviewReport, SupportTicket, SupportMessage, LoyaltyTransaction, ArchiveMedia,
+    ProductReviewReport, SupportTicket, SupportMessage, LoyaltyTransaction, ArchiveMedia, CurrencyRate,
 )
 
 
@@ -31,6 +31,15 @@ class ArchiveMediaAdmin(admin.ModelAdmin):
     search_fields = ['title', 'caption']
     list_editable = ['is_featured', 'is_active']
     readonly_fields = ['created_at']
+
+
+@admin.register(CurrencyRate)
+class CurrencyRateAdmin(admin.ModelAdmin):
+    list_display = ['usd_to_lrd', 'usd_to_rwf', 'updated_at']
+    readonly_fields = ['updated_at']
+
+    def has_add_permission(self, request):
+        return not CurrencyRate.objects.exists() and super().has_add_permission(request)
 
 
 class OrderItemInline(admin.TabularInline):
