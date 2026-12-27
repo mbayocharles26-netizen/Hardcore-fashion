@@ -1,0 +1,37 @@
+@import 'tailwindcss';
+
+@theme {
+  --font-sans: var(--font-archivo), system-ui, sans-serif;
+  --color-ink: #0c0d0e;
+  --color-smoke: #5c636b;
+  --color-steel: #c8cdd3;
+  --color-line: #dfe2e6;
+  --color-mist: #f1f2f4;
+  --color-print: #b3243a;
+}
+
+@layer base {
+  html { scroll-padding-top: 6rem; }
+  body { @apply bg-white text-ink antialiased; }
+  button, summary, select { cursor: pointer; }
+  button:disabled { cursor: not-allowed; }
+  :focus-visible { outline: 2px solid var(--color-ink); outline-offset: 2px; }
+  .on-dark :focus-visible { outline-color: #fff; }
+  dialog::backdrop { background: rgb(12 13 14 / 0.5); }
+}
+
+@layer components {
+  .wrap { @apply mx-auto w-full max-w-[1400px] px-4 sm:px-6 lg:px-10; }
+  .display { font-stretch: 125%; @apply font-extrabold tracking-tight text-balance; line-height: 1.02; }
+  .btn { @apply inline-flex min-h-12 items-center justify-center gap-2 bg-ink px-6 text-[0.95rem] font-semibold text-white transition-colors hover:bg-ink/80 disabled:bg-steel disabled:text-smoke; }
+  .btn-line { @apply inline-flex min-h-12 items-center justify-center gap-2 border border-ink px-6 text-[0.95rem] font-semibold transition-colors hover:bg-ink hover:text-white disabled:opacity-50; }
+  .btn-sm { @apply min-h-10 px-4 text-sm; }
+  .field { @apply block min-h-12 w-full border border-steel bg-white px-3.5 py-2.5 text-base transition-colors hover:border-smoke focus:border-ink; }
+  .label { @apply mb-1.5 block text-sm font-medium; }
+  .link { @apply underline decoration-steel decoration-2 underline-offset-4 hover:decoration-ink; }
+  .notice { @apply border-l-4 border-print bg-mist px-4 py-3 text-sm; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, ::before, ::after { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; }
+}
