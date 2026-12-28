@@ -60,6 +60,7 @@ export function ProductView({ product: p }: { product: Product }) {
         <p className="mt-5 max-w-prose whitespace-pre-line leading-relaxed">{p.description}</p>
         {colors.length === 1 && <p className="mt-7"><span className="font-semibold">Colour</span> <span className="text-smoke">{colors[0]}</span></p>}
         {colors.length > 1 && options('Colour', colors, color, setColor, (c) => stockOf({ color: c, size: sizes.length > 1 ? size : '' }))}
+        {colors.length > 1 && <p className="mt-2 text-sm text-smoke">Add each colour separately to choose different colours for different pairs.</p>}
         {sizes.length > 0 && options('Size', sizes, size, setSize, (s) => stockOf({ size: s, color }))}
         {chosen && chosen.stock > 0 && chosen.stock <= 3 && <p className="mt-4 text-sm font-medium text-print">Only {chosen.stock} left</p>}
         <p role="alert" className="mt-4 min-h-5 text-sm font-medium text-print">{error}</p>
