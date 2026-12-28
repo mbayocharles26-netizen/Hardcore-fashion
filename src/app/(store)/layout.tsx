@@ -31,7 +31,7 @@ export default async function StoreLayout({ children }: { children: React.ReactN
           <div className={col}><h2 className="mb-2 font-bold">Help</h2><Link href="/track">Track an order</Link><Link href="/contact">Contact</Link><Link href="/account">Your orders</Link><Link href="/wishlist">Wishlist</Link></div>
           <div className={col}>
             <h2 className="mb-2 font-bold">Follow</h2>
-            <a href="https://www.instagram.com/hard_core_230" target="_blank" rel="noopener noreferrer">Instagram</a>
+            <a href="https://www.instagram.com/hardcorefashion_rw/" target="_blank" rel="noopener noreferrer">Instagram</a>
             <a href="https://www.tiktok.com/@hardcore3_18" target="_blank" rel="noopener noreferrer">TikTok</a>
             <a href="https://wa.me/250793465439" target="_blank" rel="noopener noreferrer">WhatsApp</a>
           </div>
