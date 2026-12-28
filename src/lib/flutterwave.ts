@@ -1,7 +1,7 @@
 import 'server-only';
 import { adminClient } from './supabase/server';
 import { siteUrl } from './request';
-import { sendOrderEmail } from './email';
+import { sendPaymentReceipt } from './email';
 import type { Order } from './types';
 
 const API = 'https://api.flutterwave.com/v3';
@@ -43,6 +43,6 @@ export async function confirmPayment(transactionId: string): Promise<Order | nul
     p_ref: tx.tx_ref, p_transaction_id: String(tx.id), p_amount: tx.amount, p_currency: tx.currency,
   });
   if (error) throw new Error(`mark_order_paid: ${error.message}`);
-  if (data.newly_paid) await sendOrderEmail(data, 'paid');
+  if (data.newly_paid) await sendPaymentReceipt(data.id);
   return data;
 }

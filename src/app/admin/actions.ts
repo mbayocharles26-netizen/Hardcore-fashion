@@ -1,7 +1,7 @@
 'use server';
 import { revalidatePath } from 'next/cache';
 import { after } from 'next/server';
-import { sendOrderEmail } from '@/lib/email';
+import { sendOrderEmail, sendPaymentReceipt } from '@/lib/email';
 import { isShoeSize, safeNext } from '@/lib/format';
 import { requireStaff } from '@/lib/session';
 import { adminClient } from '@/lib/supabase/server';
@@ -18,7 +18,8 @@ export async function updateOrder(id: number, action: string, note = ''): Promis
     console.error('staff_update_order:', error.message);
     return { error: 'The order was not updated. Please try again.' };
   }
-  const kind = action === 'confirm_payment' ? 'paid' : action === 'ship' ? 'shipped' : action === 'cancel' ? (data.payment_status === 'rejected' ? 'rejected' : 'cancelled') : undefined;
+  if (action === 'confirm_payment') after(() => sendPaymentReceipt((data as Order).id));
+  const kind = action === 'ship' ? 'shipped' : action === 'cancel' ? (data.payment_status === 'rejected' ? 'rejected' : 'cancelled') : undefined;
   if (kind) after(() => sendOrderEmail(data as Order, kind));
   refreshStore();
   return {};
@@ -47,7 +48,8 @@ export async function reviewPayment(id: number, decision: 'accept' | 'reject'): 
     console.error('reviewPayment:', error.message);
     return { error: 'The payment was not updated.' };
   }
-  after(() => sendOrderEmail(data as Order, decision === 'accept' ? 'paid' : 'rejected'));
+  if (decision === 'accept') after(() => sendPaymentReceipt((data as Order).id));
+  else after(() => sendOrderEmail(data as Order, 'rejected'));
   revalidatePath('/admin/payments');
   revalidatePath('/admin');
   return {};
