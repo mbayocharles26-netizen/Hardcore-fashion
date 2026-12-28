@@ -42,7 +42,7 @@ export async function POST(request: Request) {
   if (!COUNTRIES.includes(customer.country)) return fail('Please choose a country.');
 
   const items = Array.isArray(input.items) ? input.items.slice(0, 51) : [];
-  if (!items.length || !items.every((i: { variantId: unknown; quantity: unknown }) => Number.isSafeInteger(i?.variantId) && Number.isSafeInteger(i?.quantity)))
+  if (!items.length || !items.every((i: { variantId: unknown; quantity: unknown; color?: unknown }) => Number.isSafeInteger(i?.variantId) && Number.isSafeInteger(i?.quantity) && (i.color === undefined || (typeof i.color === 'string' && i.color.length <= 40))))
     return fail('Your cart is empty.');
 
   const method = input.method;
@@ -69,7 +69,7 @@ export async function POST(request: Request) {
 
   const { data: claims } = await (await createClient()).auth.getClaims();
   const { data, error } = await db.rpc('place_order', {
-    p_items: items.map((i: { variantId: number; quantity: number }) => ({ variantId: i.variantId, quantity: i.quantity })),
+    p_items: items.map((i: { variantId: number; quantity: number; color?: string }) => ({ variantId: i.variantId, color: i.color?.trim() ?? '', quantity: i.quantity })),
     p_customer: customer, p_method: method, p_currency: currency, p_expected_total: input.expectedTotal,
     p_user_id: claims?.claims.sub ?? null, p_proof_path: proofPath,
   });

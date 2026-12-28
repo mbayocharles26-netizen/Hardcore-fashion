@@ -29,7 +29,9 @@ export function CheckoutForm({ email, profile, card, testMode }: { email: string
   );
 
   const shipping = shippingFor(subtotal, settings), total = subtotal + shipping;
-  const blocked = lines.some((l) => l.quantity > l.stock);
+  const variantQuantities = new Map<number, number>();
+  for (const line of lines) variantQuantities.set(line.variantId, (variantQuantities.get(line.variantId) ?? 0) + line.quantity);
+  const blocked = lines.some((l) => (variantQuantities.get(l.variantId) ?? 0) > l.stock);
   const payIn = method === 'momo' ? 'RWF' : currency;
   const payText = formatAmount(fromRwf(total, payIn, settings), payIn);
 
@@ -40,7 +42,7 @@ export function CheckoutForm({ email, profile, card, testMode }: { email: string
     const body = new FormData();
     body.set('order', JSON.stringify({
       ...Object.fromEntries(['name', 'email', 'phone', 'address', 'city', 'country', 'notes'].map((k) => [k, f.get(k)])),
-      method, currency: payIn, expectedTotal: total, items: lines.map((l) => ({ variantId: l.variantId, quantity: l.quantity })),
+      method, currency: payIn, expectedTotal: total, items: lines.map((l) => ({ variantId: l.variantId, color: l.selectedColor, quantity: l.quantity })),
     }));
     setBusy(true);
     try {
@@ -121,7 +123,7 @@ export function CheckoutForm({ email, profile, card, testMode }: { email: string
           <div className="flex justify-between"><dt>Delivery</dt><dd>{country !== 'Rwanda' ? 'We will contact you' : shipping ? <Price rwf={shipping} /> : 'Free'}</dd></div>
           <div className="flex justify-between border-t border-steel pt-3 text-lg font-bold"><dt>Total</dt><dd>{payText}</dd></div>
         </dl>
-        <p role="alert" className={error ? 'notice mt-4 bg-white' : ''}>{error}</p>
+        <p role="alert" className={error || blocked ? 'notice mt-4 bg-white' : ''}>{error || (blocked ? 'The combined quantity for one or more sizes exceeds stock. Adjust your cart before checkout.' : '')}</p>
         <button disabled={busy || blocked} className="btn mt-5 w-full">{busy ? 'One moment…' : method === 'momo' ? 'Place order' : `Pay ${payText}`}</button>
       </section>
     </form>

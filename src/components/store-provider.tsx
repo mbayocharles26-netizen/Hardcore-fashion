@@ -4,14 +4,14 @@ import type { Currency, Settings } from '@/lib/types';
 import { CURRENCIES, formatAmount, fromRwf } from '@/lib/format';
 
 export type CartLine = {
-  variantId: number; slug: string; name: string; label: string; image: string | null;
+  variantId: number; selectedColor: string; slug: string; name: string; label: string; image: string | null;
   price: number; stock: number; quantity: number;
 };
 type Store = {
   settings: Settings;
   currency: Currency; setCurrency: (c: Currency) => void;
   lines: CartLine[]; count: number; subtotal: number; ready: boolean;
-  add: (line: CartLine) => void; setQuantity: (variantId: number, quantity: number) => void; clear: () => void;
+  add: (line: CartLine) => void; setQuantity: (variantId: number, selectedColor: string, quantity: number) => void; clear: () => void;
   refresh: () => Promise<void>;
   cartOpen: boolean; setCartOpen: (open: boolean) => void;
 };
@@ -42,7 +42,20 @@ const CART = 'hc-cart', CURRENCY = 'hc-currency';
 function parse(raw: string): CartLine[] {
   try {
     const list = JSON.parse(raw || '[]');
-    return Array.isArray(list) ? list.filter((l) => Number.isSafeInteger(l?.variantId) && l.quantity > 0) : [];
+    if (!Array.isArray(list)) return [];
+    return list.filter((l) => Number.isSafeInteger(l?.variantId) && l.quantity > 0).map((l) => {
+      let selectedColor = typeof l.selectedColor === 'string' ? l.selectedColor : '';
+      let label = typeof l.label === 'string' ? l.label : '';
+      if (!selectedColor) {
+        const [oldColor, ...rest] = label.split('/');
+        const choices = oldColor.split(',').map((c: string) => c.trim()).filter(Boolean);
+        if (choices.length > 1) {
+          selectedColor = choices[0];
+          label = [selectedColor, ...rest].join(' / ').trim();
+        }
+      }
+      return { ...l, selectedColor, label } as CartLine;
+    });
   } catch { return []; }
 }
 const save = (lines: CartLine[]) => write(CART, JSON.stringify(lines));
@@ -84,15 +97,20 @@ export function StoreProvider({ settings, children }: { settings: Settings; chil
     subtotal: lines.reduce((n, l) => n + l.price * l.quantity, 0),
     add(line) {
       const now = parse(read(CART));
-      const existing = now.find((l) => l.variantId === line.variantId);
-      const quantity = Math.min((existing?.quantity ?? 0) + line.quantity, line.stock, 20);
+      const existing = now.find((l) => l.variantId === line.variantId && l.selectedColor === line.selectedColor);
+      const usedByOtherColors = now.filter((l) => l.variantId === line.variantId && l.selectedColor !== line.selectedColor).reduce((n, l) => n + l.quantity, 0);
+      const available = Math.max(0, line.stock - usedByOtherColors);
+      const quantity = Math.min((existing?.quantity ?? 0) + line.quantity, available, 20);
+      if (quantity === 0) { setCartOpen(true); return; }
       save(existing ? now.map((l) => (l === existing ? { ...line, quantity } : l)) : [...now, { ...line, quantity }]);
       setCartOpen(true);
     },
-    setQuantity(variantId, quantity) {
-      save(parse(read(CART)).flatMap((l) => {
-        if (l.variantId !== variantId) return [l];
-        const q = Math.min(quantity, Math.max(l.stock, 1), 20);
+    setQuantity(variantId, selectedColor, quantity) {
+      const now = parse(read(CART));
+      const usedByOtherColors = now.filter((other) => other.variantId === variantId && other.selectedColor !== selectedColor).reduce((n, other) => n + other.quantity, 0);
+      save(now.flatMap((l) => {
+        if (l.variantId !== variantId || l.selectedColor !== selectedColor) return [l];
+        const q = Math.min(quantity, Math.max(l.stock - usedByOtherColors, 0), 20);
         return q > 0 ? [{ ...l, quantity: q }] : [];
       }));
     },

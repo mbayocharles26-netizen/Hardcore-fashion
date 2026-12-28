@@ -10,14 +10,15 @@ const unique = (list: string[]) => [...new Set(list)].filter(Boolean);
 
 export function ProductView({ product: p }: { product: Product }) {
   const { add, settings } = useStore();
-  const colors = unique(p.variants.map((v) => v.color)), sizes = sortSizes(unique(p.variants.map((v) => v.size)));
+  const variantColors = (value: string) => unique(value.split(',').map((c) => c.trim()));
+  const colors = unique(p.variants.flatMap((v) => variantColors(v.color))), sizes = sortSizes(unique(p.variants.map((v) => v.size)));
   const [color, setColor] = useState(colors.length === 1 ? colors[0] : '');
   const [size, setSize] = useState(sizes.length === 1 ? sizes[0] : '');
   const [error, setError] = useState('');
 
-  const find = (c: string, s: string) => p.variants.find((v) => v.color === c && v.size === s);
+  const find = (c: string, s: string) => p.variants.find((v) => variantColors(v.color).includes(c) && v.size === s);
   const stockOf = (match: { color?: string; size?: string }) => p.variants
-    .filter((v) => (!match.color || v.color === match.color) && (!match.size || v.size === match.size))
+    .filter((v) => (!match.color || variantColors(v.color).includes(match.color)) && (!match.size || v.size === match.size))
     .reduce((n, v) => n + v.stock, 0);
   const needColor = colors.length > 0 && !color, needSize = sizes.length > 0 && !size;
   const chosen = needColor || needSize ? undefined : find(color, size);
@@ -27,7 +28,7 @@ export function ProductView({ product: p }: { product: Product }) {
     if (needColor || needSize) return setError(`Choose a ${[needColor && 'colour', needSize && 'size'].filter(Boolean).join(' and ')} first.`);
     if (!chosen || chosen.stock === 0) return setError('That option is sold out.');
     setError('');
-    add({ variantId: chosen.id, slug: p.slug, name: p.name, label: variantLabel(chosen), image: p.images[0]?.path ?? null, price: p.price, stock: chosen.stock, quantity: 1 });
+    add({ variantId: chosen.id, selectedColor: color, slug: p.slug, name: p.name, label: variantLabel({ color, size: chosen.size }), image: p.images[0]?.path ?? null, price: p.price, stock: chosen.stock, quantity: 1 });
   }
 
   const options = (legend: string, list: string[], value: string, set: (v: string) => void, stock: (v: string) => number) => (

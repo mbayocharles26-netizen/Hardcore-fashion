@@ -10,13 +10,18 @@ export function CartLines({ onNavigate }: { onNavigate?: () => void }) {
   const { lines, setQuantity } = useStore();
   return (
     <ul className="divide-y divide-line">
-      {lines.map((l) => <Line key={l.variantId} line={l} set={(q) => setQuantity(l.variantId, q)} onNavigate={onNavigate} />)}
+      {lines.map((l) => {
+        const sameSize = lines.filter((other) => other.variantId === l.variantId);
+        const total = sameSize.reduce((n, other) => n + other.quantity, 0);
+        const otherColors = sameSize.filter((other) => other.selectedColor !== l.selectedColor).reduce((n, other) => n + other.quantity, 0);
+        return <Line key={`${l.variantId}:${l.selectedColor}`} line={l} maxQuantity={Math.max(0, l.stock - otherColors)} stockProblem={total > l.stock} set={(q) => setQuantity(l.variantId, l.selectedColor, q)} onNavigate={onNavigate} />;
+      })}
     </ul>
   );
 }
 
-function Line({ line: l, set, onNavigate }: { line: CartLine; set: (q: number) => void; onNavigate?: () => void }) {
-  const problem = l.stock === 0 ? 'Sold out. Remove it to continue.' : l.quantity > l.stock ? `Only ${l.stock} left. Lower the quantity.` : '';
+function Line({ line: l, maxQuantity, stockProblem, set, onNavigate }: { line: CartLine; maxQuantity: number; stockProblem: boolean; set: (q: number) => void; onNavigate?: () => void }) {
+  const problem = l.stock === 0 ? 'Sold out. Remove it to continue.' : stockProblem ? `Only ${l.stock} total across these colors. Lower the combined quantity.` : '';
   return (
     <li className="flex gap-4 py-4">
       <div className="relative h-28 w-[5.6rem] shrink-0 bg-mist">
@@ -33,7 +38,7 @@ function Line({ line: l, set, onNavigate }: { line: CartLine; set: (q: number) =
           <div className="flex items-center border border-steel">
             <button className="grid size-10 place-items-center hover:bg-mist" onClick={() => set(l.quantity - 1)} aria-label={`One less ${l.name}`}><Minus size={15} /></button>
             <span className="w-7 text-center tabular-nums" aria-label="Quantity">{l.quantity}</span>
-            <button className="grid size-10 place-items-center hover:bg-mist disabled:text-steel" disabled={l.quantity >= Math.min(l.stock, 20)} onClick={() => set(l.quantity + 1)} aria-label={`One more ${l.name}`}><Plus size={15} /></button>
+            <button className="grid size-10 place-items-center hover:bg-mist disabled:text-steel" disabled={l.quantity >= Math.min(maxQuantity, 20)} onClick={() => set(l.quantity + 1)} aria-label={`One more ${l.name}`}><Plus size={15} /></button>
           </div>
           <button className="link min-h-10 text-sm" onClick={() => set(0)}>Remove</button>
         </div>
