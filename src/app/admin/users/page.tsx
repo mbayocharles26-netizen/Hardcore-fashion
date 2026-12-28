@@ -1,4 +1,5 @@
 import type { Metadata } from 'next';
+import type { AuthUser } from '@supabase/supabase-js';
 import { formatDate } from '@/lib/format';
 import { requireStaff } from '@/lib/session';
 import { adminClient } from '@/lib/supabase/server';
@@ -9,7 +10,7 @@ export const metadata: Metadata = { title: 'Users' };
 export default async function UsersPage() {
   const session = await requireStaff();
   const db = adminClient();
-  const users = [] as Awaited<ReturnType<typeof db.auth.admin.listUsers>>['data']['users'];
+  const users: AuthUser[] = [];
   for (let page = 1; ; page++) {
     const { data, error } = await db.auth.admin.listUsers({ page, perPage: 1000 });
     if (error) throw new Error(`Supabase: ${error.message}`);
