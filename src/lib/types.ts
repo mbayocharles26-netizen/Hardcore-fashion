@@ -24,7 +24,7 @@ export type Order = {
   id: number; number: string; access_token: string; user_id: string | null;
   customer_name: string; email: string; phone: string; address: string; city: string; country: string; notes: string;
   status: 'pending' | 'processing' | 'shipped' | 'delivered' | 'cancelled';
-  payment_method: 'momo' | 'flutterwave'; payment_status: 'awaiting' | 'review' | 'paid' | 'refunded';
+  payment_method: 'momo' | 'flutterwave'; payment_status: 'awaiting' | 'review' | 'paid' | 'refunded' | 'rejected';
   payment_ref: string; transaction_id: string | null; proof_path: string | null;
   subtotal: number; shipping: number; total: number; currency: Currency; payment_amount: number;
   tracking_note: string; created_at: string; items: OrderItem[];

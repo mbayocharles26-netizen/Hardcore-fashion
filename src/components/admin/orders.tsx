@@ -1,10 +1,15 @@
 'use client';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState, useTransition } from 'react';
-import { updateOrder } from '@/app/admin/actions';
+import { setOrderStatus, updateOrder } from '@/app/admin/actions';
 import { formatAmount, formatDate, orderStatusText, variantLabel } from '@/lib/format';
 import { createClient } from '@/lib/supabase/client';
 import type { Order } from '@/lib/types';
+
+const ORDER_STATUSES = [
+  ['pending', 'Pending'], ['processing', 'Received'], ['shipped', 'In transit'], ['delivered', 'Delivered'],
+] as const;
+type OrderStatus = typeof ORDER_STATUSES[number][0];
 
 /** Refreshes the list when an order changes, and when staff come back to the tab. */
 export function LiveOrders() {
@@ -50,7 +55,15 @@ export function OrderCard({ order: o, proofUrl }: { order: Order; proofUrl?: str
         </div>
       </div>
       <div className="mt-5 flex flex-wrap items-center gap-2">
-        {o.status === 'pending' && <button disabled={busy} onClick={() => run('confirm_payment', `Have you seen ${formatAmount(o.payment_amount, o.currency)} arrive for ${o.number}?`)} className="btn btn-sm">Payment received</button>}
+        <label className="flex items-center gap-2 text-sm font-medium">Order status
+          <select aria-label={`Order status for ${o.number}`} value={o.status} disabled={busy || o.status === 'cancelled'} onChange={(e) => {
+            const status = e.target.value as OrderStatus;
+            start(async () => { const r = await setOrderStatus(o.id, status); setError(r.error ?? ''); router.refresh(); });
+          }} className="field min-h-10 py-1.5">
+            {o.status === 'cancelled' && <option value="cancelled">Cancelled</option>}
+            {ORDER_STATUSES.map(([status, label]) => <option key={status} value={status} disabled={status !== 'pending' && o.payment_status !== 'paid'}>{label}</option>)}
+          </select>
+        </label>
         {o.status === 'processing' && <><input value={note} onChange={(e) => setNote(e.target.value)} maxLength={500} aria-label="Delivery details for the customer" placeholder="Rider name, phone or tracking number" className="field min-h-10 max-w-xs py-1.5 text-sm" /><button disabled={busy} onClick={() => run('ship')} className="btn btn-sm">Mark as sent</button></>}
         {o.status === 'shipped' && <button disabled={busy} onClick={() => run('deliver')} className="btn btn-sm">Mark as delivered</button>}
         {(o.status === 'pending' || o.status === 'processing') && <button disabled={busy} onClick={() => run('cancel', `Cancel ${o.number} and put the items back in stock? The customer will be emailed.`)} className="btn-line btn-sm">Cancel order</button>}

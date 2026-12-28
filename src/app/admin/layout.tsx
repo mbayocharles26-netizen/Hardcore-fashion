@@ -6,7 +6,7 @@ export const metadata: Metadata = { title: { default: 'Store admin', template: '
 
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {
   await requireStaff();
-  const links = [['/admin', 'Orders'], ['/admin/products', 'Products'], ['/admin/banners', 'Banner'], ['/admin/archives', 'Archives'], ['/admin/messages', 'Messages'], ['/admin/users', 'Manage users'], ['/admin/settings', 'Settings']];
+  const links = [['/admin', 'Orders'], ['/admin/payments', 'Payments'], ['/admin/products', 'Products'], ['/admin/banners', 'Banner'], ['/admin/archives', 'Archives'], ['/admin/messages', 'Messages'], ['/admin/users', 'Manage users'], ['/admin/settings', 'Settings']];
   return (
     <>
       <header className="on-dark bg-ink text-white">

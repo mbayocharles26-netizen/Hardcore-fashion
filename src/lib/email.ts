@@ -36,13 +36,14 @@ async function send(to: string, subject: string, lines: string[], button: { labe
 
 export const orderUrl = (o: Pick<Order, 'number' | 'access_token'>) => `${siteUrl()}/order/${o.number}?key=${o.access_token}`;
 
-export function sendOrderEmail(o: Order, kind: 'received' | 'paid' | 'shipped' | 'cancelled') {
+export function sendOrderEmail(o: Order, kind: 'received' | 'paid' | 'shipped' | 'cancelled' | 'rejected') {
   const total = formatAmount(o.payment_amount, o.currency);
   const copy = {
     received: [`We have your order ${o.number}`, `Thanks for your order. The total is ${total}. We're checking your Mobile Money payment and will email you when it's confirmed.`],
     paid: [`Payment confirmed for ${o.number}`, `We've received your payment of ${total} and we're preparing your order.`],
     shipped: [`Your order ${o.number} is on its way`, o.tracking_note ? `Delivery details: ${o.tracking_note}` : 'Your order has left our store.'],
     cancelled: [`Your order ${o.number} was cancelled`, 'If you have paid or have a question, reply to this email and we will help.'],
+    rejected: [`We could not confirm payment for ${o.number}`, 'Your order has been cancelled because we could not verify the payment. If you have paid, reply to this email and we will help.'],
   }[kind];
   return send(o.email, copy[0], [`Hi ${o.customer_name},`, copy[1]], { label: 'View your order', url: orderUrl(o) });
 }

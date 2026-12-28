@@ -18,9 +18,38 @@ export async function updateOrder(id: number, action: string, note = ''): Promis
     console.error('staff_update_order:', error.message);
     return { error: 'The order was not updated. Please try again.' };
   }
-  const kind = ({ confirm_payment: 'paid', ship: 'shipped', cancel: 'cancelled' } as const)[action];
+  const kind = action === 'confirm_payment' ? 'paid' : action === 'ship' ? 'shipped' : action === 'cancel' ? (data.payment_status === 'rejected' ? 'rejected' : 'cancelled') : undefined;
   if (kind) after(() => sendOrderEmail(data as Order, kind));
   refreshStore();
+  return {};
+}
+
+export async function setOrderStatus(id: number, status: 'pending' | 'processing' | 'shipped' | 'delivered'): Promise<Result> {
+  const { db } = await requireStaff();
+  if (!Number.isSafeInteger(id) || !['pending', 'processing', 'shipped', 'delivered'].includes(status)) return { error: 'Choose a valid order status.' };
+  const { error } = await db.rpc('staff_update_order', { p_id: id, p_action: 'set_status', p_note: status });
+  if (error) {
+    if (error.message === 'INVALID_ACTION') return { error: 'That status cannot be used for this order.' };
+    console.error('setOrderStatus:', error.message);
+    return { error: 'The order status was not changed.' };
+  }
+  revalidatePath('/admin');
+  return {};
+}
+
+export async function reviewPayment(id: number, decision: 'accept' | 'reject'): Promise<Result> {
+  const { db } = await requireStaff();
+  if (!Number.isSafeInteger(id) || !['accept', 'reject'].includes(decision)) return { error: 'Choose a valid payment action.' };
+  const action = decision === 'accept' ? 'confirm_payment' : 'reject_payment';
+  const { data, error } = await db.rpc('staff_update_order', { p_id: id, p_action: action, p_note: '' });
+  if (error) {
+    if (error.message === 'INVALID_ACTION') return { error: 'This payment has already been reviewed.' };
+    console.error('reviewPayment:', error.message);
+    return { error: 'The payment was not updated.' };
+  }
+  after(() => sendOrderEmail(data as Order, decision === 'accept' ? 'paid' : 'rejected'));
+  revalidatePath('/admin/payments');
+  revalidatePath('/admin');
   return {};
 }
 
