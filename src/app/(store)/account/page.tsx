@@ -15,7 +15,10 @@ export default async function Orders() {
   const orders = data as Order[];
   return (
     <>
-      <h1 className="display text-4xl">Your orders</h1>
+      <div className="flex flex-wrap items-center justify-between gap-4">
+        <h1 className="display text-4xl">Your orders</h1>
+        <Link href="/account/refunds" className="btn-line">Refunds &amp; refund requests</Link>
+      </div>
       {staff && <p className="mt-3"><Link href="/admin" className="link font-medium">Manage the store</Link></p>}
       {orders.length === 0 ? <div className="mt-6"><p className="text-lg">You haven&apos;t ordered anything yet.</p><Link href="/shop" className="btn mt-6">Shop everything</Link></div> : (
         <ul className="mt-6 divide-y divide-line border-y border-line">
