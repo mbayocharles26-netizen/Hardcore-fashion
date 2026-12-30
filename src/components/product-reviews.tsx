@@ -53,7 +53,7 @@ export function ProductReviews({ productId, slug }: { productId: number; slug: s
   }
 
   return (
-    <section className="mt-20 border-t border-line pt-10" aria-labelledby="reviews-heading">
+    <section id="reviews" className="mt-20 scroll-mt-24 border-t border-line pt-10" aria-labelledby="reviews-heading">
       <div className="flex flex-wrap items-end justify-between gap-4">
         <div>
           <h2 id="reviews-heading" className="display text-3xl">Customer reviews</h2>

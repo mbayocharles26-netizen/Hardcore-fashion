@@ -22,6 +22,7 @@ export function ProductCard({ product: p, priority }: { product: Product; priori
       <p className="mt-0.5 text-[0.95rem]"><Price rwf={p.price} was={p.compare_at_price} className="tabular-nums" /></p>
       {colors > 1 && <p className="text-sm text-smoke">{colors} colours</p>}
     </Link>
+    <Link href={`/product/${p.slug}#reviews`} className="link mt-2 inline-block text-sm">Rate &amp; review</Link>
     <WishButton id={p.id} name={p.name} look="card" />
     </div>
   );
