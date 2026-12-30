@@ -4,12 +4,44 @@ import { useEffect, useState } from 'react';
 
 const CONSENT_COOKIE = 'hf_cookie_consent';
 const SESSION_COOKIE = 'hf_consent_session';
+const GTM_ID = 'GTM-KM22KS5X';
+
+function loadTagManager() {
+  if (document.querySelector(`script[data-gtm-id="${GTM_ID}"]`)) return;
+  type GtmWindow = Window & {
+    dataLayer?: unknown[];
+    gtag?: (...args: unknown[]) => void;
+  };
+  const target = window as GtmWindow;
+  target.dataLayer = target.dataLayer || [];
+  target.gtag = function gtag() { target.dataLayer!.push(arguments); };
+  target.gtag('consent', 'default', {
+    analytics_storage: 'denied',
+    ad_storage: 'denied',
+    ad_user_data: 'denied',
+    ad_personalization: 'denied',
+  });
+  target.gtag('consent', 'update', {
+    analytics_storage: 'granted',
+    ad_storage: 'denied',
+    ad_user_data: 'denied',
+    ad_personalization: 'denied',
+  });
+  target.dataLayer.push({ 'gtm.start': Date.now(), event: 'gtm.js' });
+  const script = document.createElement('script');
+  script.async = true;
+  script.src = `https://www.googletagmanager.com/gtm.js?id=${GTM_ID}`;
+  script.dataset.gtmId = GTM_ID;
+  document.head.appendChild(script);
+}
 
 export function CookieNotice() {
   const [visible, setVisible] = useState(false);
 
   useEffect(() => {
-    setVisible(!document.cookie.split('; ').some((cookie) => cookie.startsWith(`${CONSENT_COOKIE}=`)));
+    const consent = document.cookie.split('; ').find((cookie) => cookie.startsWith(`${CONSENT_COOKIE}=`))?.split('=')[1];
+    setVisible(!consent);
+    if (consent === 'accepted') loadTagManager();
   }, []);
 
   async function choose(value: 'accepted' | 'rejected') {
@@ -19,6 +51,7 @@ export function CookieNotice() {
     document.cookie = `${CONSENT_COOKIE}=${value}; Max-Age=31536000; Path=/; SameSite=Lax${secure}`;
     document.cookie = `${SESSION_COOKIE}=${sessionId}; Max-Age=31536000; Path=/; SameSite=Lax${secure}`;
     setVisible(false);
+    if (value === 'accepted') loadTagManager();
     try {
       await fetch('/api/consent', {
         method: 'POST', headers: { 'Content-Type': 'application/json' },
