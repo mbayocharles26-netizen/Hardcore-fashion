@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from 'next';
 import localFont from 'next/font/local';
+import { CookieNotice } from '@/components/cookie-notice';
 import './globals.css';
 
 const archivo = localFont({
@@ -8,16 +9,16 @@ const archivo = localFont({
 });
 
 export const metadata: Metadata = {
-  metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL ?? 'http://localhost:3000'),
+  metadataBase: new URL(process.env.NEXT_PUBLIC_SITE_URL ?? 'https://hardcore-fashion.vercel.app'),
   title: { default: 'Hardcore Fashion', template: '%s | Hardcore Fashion' },
-  description: 'Hoodies, tees, jerseys and glasses from Hardcore Fashion, Kigali.',
+  description: 'Shop streetwear, hoodies, tees, jerseys and glasses from Hardcore Fashion in Kigali, Rwanda.',
 };
 export const viewport: Viewport = { themeColor: '#0c0d0e' };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en" className={archivo.variable}>
-      <body className="font-sans">{children}</body>
+      <body className="font-sans">{children}<CookieNotice /></body>
     </html>
   );
 }
