@@ -16,7 +16,7 @@ export default async function Messages() {
       <ul className="mt-6 divide-y divide-line">
         {data.map((m) => (
           <li key={m.id} className={`py-5 ${m.is_done ? 'text-smoke' : ''}`}>
-            <p className="font-semibold">{m.name} <a href={`mailto:${m.email}`} className="link font-normal">{m.email}</a> <span className="font-normal text-smoke">{formatDate(m.created_at)}</span></p>
+            <p className="font-semibold">{m.name} <a href={`mailto:${m.email}?subject=${encodeURIComponent('Regarding your Hardcore Fashion message')}`} aria-label={`Email ${m.name} at ${m.email}`} className="link font-normal">{m.email}</a> <span className="font-normal text-smoke">{formatDate(m.created_at)}</span></p>
             <p className="mt-2 max-w-prose whitespace-pre-line break-words">{m.body}</p>
             <form action={async () => { 'use server'; await setMessageDone(m.id, !m.is_done); }}><button className="link mt-2 py-1 text-sm">{m.is_done ? 'Mark as not done' : 'Mark as done'}</button></form>
           </li>
