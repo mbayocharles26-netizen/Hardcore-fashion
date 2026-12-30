@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 
-const CONSENT_COOKIE = 'hf_cookie_notice';
+const CONSENT_COOKIE = 'hf_cookie_consent';
 
 export function CookieNotice() {
   const [visible, setVisible] = useState(false);
@@ -11,9 +11,9 @@ export function CookieNotice() {
     setVisible(!document.cookie.split('; ').some((cookie) => cookie.startsWith(`${CONSENT_COOKIE}=`)));
   }, []);
 
-  function accept() {
+  function choose(value: 'accepted' | 'rejected') {
     const secure = window.location.protocol === 'https:' ? '; Secure' : '';
-    document.cookie = `${CONSENT_COOKIE}=accepted; Max-Age=31536000; Path=/; SameSite=Lax${secure}`;
+    document.cookie = `${CONSENT_COOKIE}=${value}; Max-Age=31536000; Path=/; SameSite=Lax${secure}`;
     setVisible(false);
   }
 
@@ -23,9 +23,12 @@ export function CookieNotice() {
       <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="max-w-xl">
           <h2 className="font-semibold">Cookies and site storage</h2>
-          <p className="mt-1 text-sm leading-relaxed text-smoke">We use essential sign-in cookies and browser storage to remember your cart and wishlist. No advertising cookies are used by this store.</p>
+          <p className="mt-1 text-sm leading-relaxed text-smoke">Essential sign-in cookies and browser storage keep your account, cart and wishlist working. You can accept or reject optional cookies.</p>
         </div>
-        <button type="button" onClick={accept} className="btn btn-sm shrink-0">Accept</button>
+        <div className="flex shrink-0 flex-wrap gap-2">
+          <button type="button" onClick={() => choose('rejected')} className="btn-line btn-sm">Reject optional</button>
+          <button type="button" onClick={() => choose('accepted')} className="btn btn-sm">Accept cookies</button>
+        </div>
       </div>
     </aside>
   );
