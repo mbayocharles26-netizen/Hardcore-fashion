@@ -12,7 +12,7 @@ export async function POST(request: Request) {
 
   const { db, userId, email } = await requireUser('/account/refunds');
   const { data: order, error } = await db.from('orders')
-    .select('number,customer_name,email,status,payment_status')
+    .select('number,customer_name,email,phone,status,payment_status,payment_method')
     .eq('id', orderId).eq('user_id', userId).maybeSingle();
   if (error) {
     console.error('refund request order lookup:', error.message);
@@ -25,7 +25,11 @@ export async function POST(request: Request) {
   const { error: insertError } = await adminClient().from('messages').insert({
     name: order.customer_name,
     email: order.email || email,
-    body: `Refund request for order ${order.number}. Please review this paid ${order.status} order and contact the customer.`,
+    body: [
+      `Refund request for order ${order.number}. Please review this paid ${order.status} order and contact the customer.`,
+      `Payment method: ${order.payment_method === 'momo' ? 'MTN Mobile Money' : 'Flutterwave'}`,
+      `Payment phone: ${order.phone || 'Not provided'}`,
+    ].join('\n'),
   });
   if (insertError) {
     console.error('refund request insert:', insertError.message);
