@@ -9,10 +9,10 @@ export const metadata: Metadata = { title: 'Refunds', robots: { index: false } }
 export default async function RefundsPage() {
   const { db, userId } = await requireUser('/account/refunds');
   const { data, error } = await db.from('orders')
-    .select('id,number,customer_name,email,status,payment_status,payment_amount,currency,created_at')
+    .select('id,number,customer_name,email,status,payment_status,payment_method,payment_amount,currency,created_at')
     .eq('user_id', userId).order('created_at', { ascending: false });
   if (error) throw new Error(`Supabase: ${error.message}`);
-  const orders = data as Pick<Order, 'id' | 'number' | 'customer_name' | 'email' | 'status' | 'payment_status' | 'payment_amount' | 'currency' | 'created_at'>[];
+  const orders = data as Pick<Order, 'id' | 'number' | 'customer_name' | 'email' | 'status' | 'payment_status' | 'payment_method' | 'payment_amount' | 'currency' | 'created_at'>[];
   const eligible = orders.filter((order) => ['paid', 'refunded'].includes(order.payment_status) && ['delivered', 'cancelled'].includes(order.status));
 
   return (
