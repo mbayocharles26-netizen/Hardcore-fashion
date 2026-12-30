@@ -13,12 +13,23 @@ export default async function Orders() {
   ]);
   if (error) throw new Error(`Supabase: ${error.message}`);
   const orders = data as Order[];
+  const spentRwf = orders.reduce((total, order) => total + (order.payment_status === 'paid' ? Number(order.total) : 0), 0);
   return (
     <>
       <div className="flex flex-wrap items-center justify-between gap-4">
         <h1 className="display text-4xl">Your orders</h1>
         <Link href="/account/refunds" className="btn-line">Refunds &amp; refund requests</Link>
       </div>
+      <dl className="mt-6 grid grid-cols-2 gap-3 sm:max-w-md">
+        <div className="border border-line p-4">
+          <dt className="text-sm text-smoke">Orders</dt>
+          <dd className="mt-1 text-xl font-semibold tabular-nums">{orders.length}</dd>
+        </div>
+        <div className="border border-line p-4">
+          <dt className="text-sm text-smoke">Spent (RWF)</dt>
+          <dd className="mt-1 text-xl font-semibold tabular-nums">{formatAmount(spentRwf, 'RWF')}</dd>
+        </div>
+      </dl>
       {staff && <p className="mt-3"><Link href="/admin" className="link font-medium">Manage the store</Link></p>}
       {orders.length === 0 ? <div className="mt-6"><p className="text-lg">You haven&apos;t ordered anything yet.</p><Link href="/shop" className="btn mt-6">Shop everything</Link></div> : (
         <ul className="mt-6 divide-y divide-line border-y border-line">
