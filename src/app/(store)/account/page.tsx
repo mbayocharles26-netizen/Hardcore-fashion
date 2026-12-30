@@ -3,16 +3,22 @@ import Link from 'next/link';
 import { formatAmount, formatDate, mediaUrl, orderStatusText } from '@/lib/format';
 import { ORDER_FIELDS } from '@/lib/orders';
 import { requireUser } from '@/lib/session';
+import { adminClient } from '@/lib/supabase/server';
 import type { Order } from '@/lib/types';
 
 export default async function Orders() {
-  const { db, userId } = await requireUser('/account');
-  const [{ data, error }, { data: staff }] = await Promise.all([
-    db.from('orders').select(ORDER_FIELDS).eq('user_id', userId).order('created_at', { ascending: false }),
+  const { db, userId, email } = await requireUser('/account');
+  const service = adminClient();
+  const [{ data: owned, error: ownedError }, { data: byEmail, error: emailError }, { data: staff }] = await Promise.all([
+    service.from('orders').select(ORDER_FIELDS).eq('user_id', userId).order('created_at', { ascending: false }),
+    email
+      ? service.from('orders').select(ORDER_FIELDS).eq('email', email.toLowerCase()).order('created_at', { ascending: false })
+      : Promise.resolve({ data: [], error: null }),
     db.from('staff').select('user_id').maybeSingle(),
   ]);
-  if (error) throw new Error(`Supabase: ${error.message}`);
-  const orders = data as Order[];
+  if (ownedError || emailError) throw new Error(`Supabase: ${ownedError?.message ?? emailError?.message}`);
+  const orders = [...new Map([...(owned ?? []), ...(byEmail ?? [])].map((order) => [order.id, order])).values()]
+    .sort((a, b) => b.created_at.localeCompare(a.created_at)) as Order[];
   const spentRwf = orders.reduce((total, order) => total + (order.payment_status === 'paid' ? Number(order.total) : 0), 0);
   return (
     <>
