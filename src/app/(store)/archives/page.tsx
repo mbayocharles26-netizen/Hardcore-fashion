@@ -16,7 +16,7 @@ export default async function Lookbook() {
         {items.map((l) => (
           <li key={l.id} className="mb-5 break-inside-avoid">
             {l.kind === 'video'
-              ? <video src={mediaUrl(l.path)} poster={l.poster_path ? mediaUrl(l.poster_path) : undefined} controls playsInline preload="none" className="w-full bg-ink" aria-label={l.title || 'Hardcore video'} />
+              ? <video src={mediaUrl(l.path)} poster={l.poster_path ? mediaUrl(l.poster_path) : undefined} controls loop playsInline preload="none" className="w-full bg-ink" aria-label={l.title || 'Hardcore video'} />
               : <Image src={mediaUrl(l.path)} alt={l.title} width={1200} height={1600} sizes="(min-width:1024px) 33vw, (min-width:640px) 50vw, 100vw" className="h-auto w-full bg-mist" />}
             {l.title && <p className="mt-2 font-medium">{l.title}</p>}
           </li>
