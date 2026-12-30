@@ -5,7 +5,27 @@ import { fail, isSameOrigin, text, withinLimit } from '@/lib/request';
 type ReviewRow = { id: number; rating: number; body: string; created_at: string };
 
 export async function GET(request: Request) {
-  const productId = Number(new URL(request.url).searchParams.get('productId'));
+  const url = new URL(request.url);
+  const productIdsParam = url.searchParams.get('productIds');
+  if (productIdsParam) {
+    const productIds = [...new Set(productIdsParam.split(',').map(Number))];
+    if (!productIds.length || productIds.length > 100 || productIds.some((id) => !Number.isSafeInteger(id) || id < 1)) return fail('Choose valid products.');
+    const { data, error } = await adminClient().from('product_reviews').select('product_id,rating').in('product_id', productIds);
+    if (error) {
+      console.error('product rating summaries:', error.message);
+      return fail('Ratings are not available right now.', 503);
+    }
+    const ratings: Record<number, { average: number; count: number }> = {};
+    for (const review of data) {
+      const summary = ratings[review.product_id] ??= { average: 0, count: 0 };
+      summary.average += review.rating;
+      summary.count += 1;
+    }
+    for (const summary of Object.values(ratings)) summary.average = Math.round((summary.average / summary.count) * 10) / 10;
+    return NextResponse.json({ ratings });
+  }
+
+  const productId = Number(url.searchParams.get('productId'));
   if (!Number.isSafeInteger(productId) || productId < 1) return fail('Choose a valid product.');
 
   const publicDb = publicClient();

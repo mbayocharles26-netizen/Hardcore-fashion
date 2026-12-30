@@ -4,6 +4,7 @@ import { mediaUrl } from '@/lib/format';
 import type { Product } from '@/lib/types';
 import { Price } from './store-provider';
 import { WishButton } from './wishlist';
+import { ProductRatingSummaries, ProductRatingSummary } from './product-rating-summaries';
 
 export function ProductCard({ product: p, priority }: { product: Product; priority?: boolean }) {
   const [first, second] = p.images;
@@ -20,6 +21,7 @@ export function ProductCard({ product: p, priority }: { product: Product; priori
       </div>
       <h3 className="mt-3 font-semibold leading-snug group-hover:underline">{p.name}</h3>
       <p className="mt-0.5 text-[0.95rem]"><Price rwf={p.price} was={p.compare_at_price} className="tabular-nums" /></p>
+      <ProductRatingSummary productId={p.id} />
       {colors > 1 && <p className="text-sm text-smoke">{colors} colours</p>}
     </Link>
     <Link href={`/product/${p.slug}#reviews`} className="link mt-2 inline-block text-sm">Rate &amp; review</Link>
@@ -29,7 +31,9 @@ export function ProductCard({ product: p, priority }: { product: Product; priori
 }
 
 export const ProductGrid = ({ products, priority = 0 }: { products: Product[]; priority?: number }) => (
-  <ul className="grid grid-cols-2 gap-x-3 gap-y-9 sm:gap-x-5 lg:grid-cols-4">
-    {products.map((p, i) => <li key={p.id}><ProductCard product={p} priority={i < priority} /></li>)}
-  </ul>
+  <ProductRatingSummaries productIds={products.map((product) => product.id)}>
+    <ul className="grid grid-cols-2 gap-x-3 gap-y-9 sm:gap-x-5 lg:grid-cols-4">
+      {products.map((p, i) => <li key={p.id}><ProductCard product={p} priority={i < priority} /></li>)}
+    </ul>
+  </ProductRatingSummaries>
 );
