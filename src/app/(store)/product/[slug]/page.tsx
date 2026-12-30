@@ -2,6 +2,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { ProductGrid } from '@/components/product-card';
+import { ProductReviews } from '@/components/product-reviews';
 import { ProductView } from '@/components/product-view';
 import { getProduct, getProducts } from '@/lib/data';
 import { mediaUrl } from '@/lib/format';
@@ -35,6 +36,7 @@ export default async function ProductPage({ params }: Props) {
         {product.category && <><span className="py-1">/</span><Link href={`/shop?category=${product.category.slug}`} className="py-1 hover:text-ink hover:underline">{product.category.name}</Link></>}
       </nav>
       <ProductView key={product.id} product={product} />
+      <ProductReviews productId={product.id} slug={product.slug} />
       {related.length > 0 && <section className="pt-24"><h2 className="display mb-8 text-3xl">More from Hardcore</h2><ProductGrid products={related} /></section>}
     </div>
   );
